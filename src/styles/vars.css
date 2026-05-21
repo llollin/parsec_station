@@ -1,0 +1,74 @@
+:root {
+  /* ── Backgrounds ── */
+  --bg-app:       #0d1117;
+  --bg-sidebar:   #161b22;
+  --bg-panel:     #1c2128;
+  --bg-elevated:  #21262d;
+  --bg-hover:     #2d333b;
+  --bg-active:    #316dca22;
+  --bg-terminal:  #0d1117;
+
+  /* ── Borders ── */
+  --border-subtle:   #21262d;
+  --border-default:  #30363d;
+  --border-emphasis: #3d444d;
+
+  /* ── Text ── */
+  --text-primary:   #e6edf3;
+  --text-secondary: #8b949e;
+  --text-muted:     #656d76;
+  --text-link:      #58a6ff;
+
+  /* ── Brand / Accent ── */
+  --accent-blue:     #388bfd;
+  --accent-blue-dim: #1f4d8c;
+  --accent-blue-glow: #388bfd33;
+
+  /* ── Semantic ── */
+  --color-success: #2ea043;
+  --color-warning: #d29922;
+  --color-danger:  #da3633;
+  --color-info:    #388bfd;
+
+  /* ── Session type badges ── */
+  --type-ssh-bg:    #f0883e22;
+  --type-ssh-text:  #f0883e;
+  --type-rdp-bg:    #a371f722;
+  --type-rdp-text:  #a371f7;
+  --type-vnc-bg:    #39c5cf22;
+  --type-vnc-text:  #39c5cf;
+  --type-sftp-bg:   #3fb98022;
+  --type-sftp-text: #3fb980;
+  --type-tel-bg:    #d2992222;
+  --type-tel-text:  #d29922;
+  --type-ser-bg:    #8b949e22;
+  --type-ser-text:  #8b949e;
+
+  /* ── Status indicators ── */
+  --status-connected:   #2ea043;
+  --status-connecting:  #d29922;
+  --status-idle:        #484f58;
+  --status-error:       #da3633;
+
+  /* ── Typography ── */
+  --font-ui:   'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+
+  /* ── Layout ── */
+  --titlebar-h:    36px;
+  --tabbar-h:      38px;
+  --statusbar-h:   24px;
+  --actbar-w:      48px;
+  --sidebar-w:     264px;
+
+  /* ── Shape ── */
+  --r-xs: 3px;
+  --r-sm: 5px;
+  --r-md: 8px;
+  --r-lg: 12px;
+
+  /* ── Motion ── */
+  --ease-fast:   80ms ease;
+  --ease-normal: 160ms ease;
+  --ease-slow:   300ms ease;
+}

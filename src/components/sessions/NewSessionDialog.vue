@@ -1,0 +1,412 @@
+<template>
+  <Teleport to="body">
+    <div class="overlay" @click.self="ui.showNewSession = false">
+      <div class="dialog" role="dialog" aria-modal="true">
+        <!-- Header -->
+        <div class="dialog__header">
+          <div class="dialog__header-icon">
+            <PlusCircleIcon :size="18" />
+          </div>
+          <div>
+            <h2 class="dialog__title">New Session</h2>
+            <p class="dialog__subtitle">Configure a remote connection</p>
+          </div>
+          <button class="dialog__close" @click="ui.showNewSession = false">
+            <XIcon :size="16" />
+          </button>
+        </div>
+
+        <!-- Body -->
+        <div class="dialog__body">
+          <!-- Session type selector -->
+          <div class="field">
+            <label class="field__label">Connection Type</label>
+            <div class="type-grid">
+              <button
+                v-for="t in sessionTypes"
+                :key="t.type"
+                class="type-card"
+                :class="{ 'type-card--active': form.type === t.type }"
+                @click="selectType(t.type)"
+              >
+                <div class="type-card__icon" :class="`icon--${t.type}`">
+                  <component :is="t.icon" :size="18" />
+                </div>
+                <span class="type-card__label">{{ t.label }}</span>
+                <span class="type-card__port">:{{ SESSION_DEFAULTS[t.type] }}</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Two-column form -->
+          <div class="form-grid">
+            <div class="field field--span2">
+              <label class="field__label">Session Name <span class="field__required">*</span></label>
+              <input v-model="form.name" class="field__input" placeholder="e.g. prod-web-01" />
+            </div>
+
+            <div class="field field--span2">
+              <label class="field__label">Host / IP Address <span class="field__required">*</span></label>
+              <input v-model="form.host" class="field__input" placeholder="192.168.1.1 or hostname.example.com" />
+            </div>
+
+            <div class="field">
+              <label class="field__label">Port</label>
+              <input v-model.number="form.port" class="field__input" type="number" />
+            </div>
+
+            <div class="field">
+              <label class="field__label">Username</label>
+              <input v-model="form.username" class="field__input" placeholder="root" />
+            </div>
+
+            <template v-if="form.type === 'ssh' || form.type === 'sftp'">
+              <div class="field field--span2">
+                <label class="field__label">Authentication</label>
+                <div class="auth-tabs">
+                  <button
+                    v-for="a in ['password', 'key']"
+                    :key="a"
+                    class="auth-tab"
+                    :class="{ 'auth-tab--active': authMode === a }"
+                    @click="authMode = a as any"
+                  >{{ a === 'password' ? 'Password' : 'Private Key' }}</button>
+                </div>
+              </div>
+
+              <div v-if="authMode === 'password'" class="field field--span2">
+                <label class="field__label">Password</label>
+                <input v-model="form.password" class="field__input" type="password" placeholder="••••••••" />
+              </div>
+
+              <div v-else class="field field--span2">
+                <label class="field__label">Private Key Path</label>
+                <div class="file-input">
+                  <input v-model="form.keyPath" class="field__input" placeholder="~/.ssh/id_rsa" />
+                  <button class="file-input__browse">Browse</button>
+                </div>
+              </div>
+            </template>
+
+            <div class="field">
+              <label class="field__label">Group</label>
+              <select v-model="form.group" class="field__input">
+                <option v-for="g in sessions.groups" :key="g.id" :value="g.id">{{ g.name }}</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label class="field__label">Description</label>
+              <input v-model="form.description" class="field__input" placeholder="Optional note" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Footer -->
+        <div class="dialog__footer">
+          <button class="btn btn--ghost" @click="ui.showNewSession = false">Cancel</button>
+          <button class="btn btn--secondary" @click="saveAndClose">Save Only</button>
+          <button class="btn btn--primary" :disabled="!canSubmit" @click="saveAndConnect">
+            <ZapIcon :size="13" />
+            Save & Connect
+          </button>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+</template>
+
+<script setup lang="ts">
+import { ref, computed } from 'vue'
+import {
+  XIcon, PlusCircleIcon, ZapIcon,
+  TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon,
+} from 'lucide-vue-next'
+import type { SessionType } from '@/types'
+import { SESSION_DEFAULTS } from '@/types'
+import { useUiStore } from '@/stores/ui'
+import { useSessionsStore } from '@/stores/sessions'
+import { useTabsStore } from '@/stores/tabs'
+
+const ui = useUiStore()
+const sessions = useSessionsStore()
+const tabs = useTabsStore()
+
+const authMode = ref<'password' | 'key'>('password')
+
+const form = ref({
+  name: '',
+  type: 'ssh' as SessionType,
+  host: '',
+  port: 22,
+  username: '',
+  password: '',
+  keyPath: '',
+  group: sessions.groups[0]?.id ?? '',
+  description: '',
+})
+
+const sessionTypes = [
+  { type: 'ssh' as SessionType,    label: 'SSH',    icon: TerminalIcon  },
+  { type: 'rdp' as SessionType,    label: 'RDP',    icon: MonitorIcon   },
+  { type: 'vnc' as SessionType,    label: 'VNC',    icon: MonitorIcon   },
+  { type: 'sftp' as SessionType,   label: 'SFTP',   icon: FolderOpenIcon},
+  { type: 'telnet' as SessionType, label: 'Telnet', icon: RadioIcon     },
+  { type: 'serial' as SessionType, label: 'Serial', icon: RadioIcon     },
+]
+
+function selectType(type: SessionType) {
+  form.value.type = type
+  form.value.port = SESSION_DEFAULTS[type]
+}
+
+const canSubmit = computed(() => form.value.name.trim() && form.value.host.trim())
+
+function saveAndClose() {
+  if (!canSubmit.value) return
+  sessions.addSession({ ...form.value })
+  ui.showNewSession = false
+}
+
+function saveAndConnect() {
+  if (!canSubmit.value) return
+  const id = `s${Date.now()}`
+  sessions.addSession({ ...form.value })
+  tabs.open({ id, name: form.value.name, type: form.value.type, host: form.value.host })
+  ui.showNewSession = false
+}
+</script>
+
+<style scoped>
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,.6);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  animation: fade-in var(--ease-normal);
+}
+
+.dialog {
+  width: 560px;
+  max-height: 88vh;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-lg);
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 80px rgba(0,0,0,.5);
+  overflow: hidden;
+  animation: fade-in var(--ease-normal);
+}
+
+/* Header */
+.dialog__header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 20px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.dialog__header-icon {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-active);
+  border: 1px solid var(--accent-blue-dim);
+  border-radius: var(--r-md);
+  color: var(--accent-blue);
+  flex-shrink: 0;
+}
+
+.dialog__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.dialog__subtitle {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.dialog__close {
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-xs);
+  color: var(--text-muted);
+  transition: color var(--ease-fast), background var(--ease-fast);
+}
+.dialog__close:hover { color: var(--text-primary); background: var(--bg-hover); }
+
+/* Body */
+.dialog__body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* Type grid */
+.type-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+
+.type-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 6px 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-md);
+  cursor: pointer;
+  transition: all var(--ease-fast);
+}
+.type-card:hover { border-color: var(--border-emphasis); background: var(--bg-hover); }
+.type-card--active {
+  border-color: var(--accent-blue) !important;
+  background: var(--bg-active) !important;
+}
+
+.type-card__icon {
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-sm);
+}
+.icon--ssh    { background: var(--type-ssh-bg);  color: var(--type-ssh-text); }
+.icon--rdp    { background: var(--type-rdp-bg);  color: var(--type-rdp-text); }
+.icon--vnc    { background: var(--type-vnc-bg);  color: var(--type-vnc-text); }
+.icon--sftp   { background: var(--type-sftp-bg); color: var(--type-sftp-text); }
+.icon--telnet { background: var(--type-tel-bg);  color: var(--type-tel-text); }
+.icon--serial { background: var(--type-ser-bg);  color: var(--type-ser-text); }
+
+.type-card__label { font-size: 11px; font-weight: 600; color: var(--text-primary); }
+.type-card__port  { font-size: 10px; color: var(--text-muted); font-family: var(--font-mono); }
+
+/* Form grid */
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.field { display: flex; flex-direction: column; gap: 5px; }
+.field--span2 { grid-column: 1 / -1; }
+
+.field__label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.field__required { color: var(--color-danger); }
+
+.field__input {
+  height: 32px;
+  padding: 0 10px;
+  width: 100%;
+}
+
+/* Auth tabs */
+.auth-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.auth-tab {
+  height: 28px;
+  padding: 0 14px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  font-size: 12px;
+  color: var(--text-secondary);
+  transition: all var(--ease-fast);
+}
+.auth-tab:hover { border-color: var(--border-emphasis); color: var(--text-primary); }
+.auth-tab--active {
+  border-color: var(--accent-blue);
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+/* File input */
+.file-input { display: flex; gap: 6px; }
+.file-input .field__input { flex: 1; }
+.file-input__browse {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  font-size: 12px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  transition: all var(--ease-fast);
+}
+.file-input__browse:hover { border-color: var(--border-emphasis); color: var(--text-primary); }
+
+/* Footer */
+.dialog__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 16px;
+  border-radius: var(--r-sm);
+  font-size: 13px;
+  font-weight: 500;
+  transition: all var(--ease-fast);
+}
+
+.btn--ghost {
+  color: var(--text-secondary);
+  background: transparent;
+}
+.btn--ghost:hover { color: var(--text-primary); background: var(--bg-hover); }
+
+.btn--secondary {
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+}
+.btn--secondary:hover { border-color: var(--border-emphasis); background: var(--bg-hover); }
+
+.btn--primary {
+  color: #fff;
+  background: var(--accent-blue);
+}
+.btn--primary:hover:not(:disabled) { opacity: .85; }
+.btn--primary:disabled { opacity: .4; cursor: not-allowed; }
+</style>

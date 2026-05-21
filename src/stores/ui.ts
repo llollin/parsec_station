@@ -1,0 +1,27 @@
+import { defineStore } from 'pinia'
+import { ref } from 'vue'
+
+export type ActivityPanel = 'sessions' | 'sftp' | 'macros' | 'monitor'
+
+export const useUiStore = defineStore('ui', () => {
+  const sidebarOpen    = ref(true)
+  const activePanel    = ref<ActivityPanel>('sessions')
+  const showNewSession = ref(false)
+  const showFilePanel  = ref(false)
+  const sidebarWidth   = ref(264)
+
+  function toggleSidebar() { sidebarOpen.value = !sidebarOpen.value }
+  function setPanel(p: ActivityPanel) {
+    if (activePanel.value === p && sidebarOpen.value) {
+      sidebarOpen.value = false
+    } else {
+      activePanel.value = p
+      sidebarOpen.value = true
+    }
+  }
+
+  return {
+    sidebarOpen, activePanel, showNewSession, showFilePanel, sidebarWidth,
+    toggleSidebar, setPanel,
+  }
+})

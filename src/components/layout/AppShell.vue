@@ -1,0 +1,63 @@
+<template>
+  <div class="app-shell">
+    <TitleBar />
+    <div class="app-body">
+      <ActivityBar />
+      <Sidebar v-show="ui.sidebarOpen" />
+      <main class="main-area">
+        <TabBar />
+        <div class="content-area">
+          <WelcomeScreen v-if="!tabs.activeTab" />
+          <TerminalView v-else :key="tabs.activeTab.id" :tab="tabs.activeTab" />
+        </div>
+      </main>
+    </div>
+    <StatusBar />
+  </div>
+</template>
+
+<script setup lang="ts">
+import TitleBar from './TitleBar.vue'
+import ActivityBar from './ActivityBar.vue'
+import Sidebar from './Sidebar.vue'
+import TabBar from './TabBar.vue'
+import StatusBar from './StatusBar.vue'
+import WelcomeScreen from '@/components/welcome/WelcomeScreen.vue'
+import TerminalView from '@/components/terminal/TerminalView.vue'
+import { useUiStore } from '@/stores/ui'
+import { useTabsStore } from '@/stores/tabs'
+
+const ui = useUiStore()
+const tabs = useTabsStore()
+</script>
+
+<style scoped>
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg-app);
+}
+
+.app-body {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+.main-area {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.content-area {
+  flex: 1;
+  overflow: hidden;
+  position: relative;
+  background: var(--bg-terminal);
+}
+</style>
