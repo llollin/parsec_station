@@ -4,9 +4,16 @@
 </template>
 
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import AppShell from '@/components/layout/AppShell.vue'
 import NewSessionDialog from '@/components/sessions/NewSessionDialog.vue'
 import { useUiStore } from '@/stores/ui'
+import { useSessionsStore } from '@/stores/sessions'
 
-const ui = useUiStore()
+const ui       = useUiStore()
+const sessions = useSessionsStore()
+
+onMounted(() => {
+  sessions.loadFromFile()
+})
 </script>

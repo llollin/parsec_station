@@ -161,11 +161,12 @@ function typeIcon(type: SessionType) {
 
 function doQuickConnect() {
   if (!qcHost.value) return
-  tabs.open({
-    id: `qc-${Date.now()}`,
-    name: qcHost.value,
-    type: qcType.value,
-    host: qcHost.value,
+  tabs.openQuick({
+    name:     qcHost.value,
+    type:     qcType.value,
+    host:     qcHost.value,
+    port:     qcPort.value || SESSION_DEFAULTS[qcType.value],
+    username: qcUser.value || undefined,
   })
 }
 

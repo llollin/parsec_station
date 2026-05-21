@@ -1,76 +1,86 @@
 <template>
-  <div class="terminal-view">
-    <!-- Terminal toolbar -->
+  <div class="terminal-view" @keydown.stop>
+    <!-- Toolbar -->
     <div class="term-toolbar">
       <div class="term-toolbar__left">
         <span class="term-toolbar__status-dot" :class="`dot--${tab.status}`" />
         <span class="term-toolbar__session">{{ tab.title }}</span>
-        <span class="term-toolbar__host mono">{{ tab.host }}</span>
+        <span class="term-toolbar__host mono">{{ tab.username ? tab.username + '@' : '' }}{{ tab.host }}</span>
       </div>
       <div class="term-toolbar__right">
-        <button class="term-btn" title="Search in terminal (Ctrl+F)">
-          <SearchIcon :size="13" />
-        </button>
-        <button class="term-btn" title="Copy selection (Ctrl+C)">
+        <button class="term-btn" title="Copy selection (Ctrl+C)" @click="copySelection">
           <CopyIcon :size="13" />
         </button>
-        <button class="term-btn" title="Paste (Ctrl+V)">
+        <button class="term-btn" title="Paste (Ctrl+V)" @click="paste">
           <ClipboardIcon :size="13" />
         </button>
+        <button class="term-btn" title="Clear terminal" @click="clearTerminal">
+          <EraserIcon :size="13" />
+        </button>
         <div class="term-toolbar__sep" />
-        <button class="term-btn" title="Decrease font size" @click="fontSize = Math.max(10, fontSize - 1)">
+        <button class="term-btn" title="Decrease font size" @click="changeFontSize(-1)">
           <MinusSquareIcon :size="13" />
         </button>
         <span class="term-toolbar__fontsize">{{ fontSize }}px</span>
-        <button class="term-btn" title="Increase font size" @click="fontSize = Math.min(24, fontSize + 1)">
+        <button class="term-btn" title="Increase font size" @click="changeFontSize(1)">
           <PlusSquareIcon :size="13" />
         </button>
         <div class="term-toolbar__sep" />
-        <button class="term-btn" title="Split horizontally">
-          <PanelBottomIcon :size="13" />
-        </button>
-        <button class="term-btn" title="Split vertically">
-          <PanelRightIcon :size="13" />
-        </button>
-        <div class="term-toolbar__sep" />
-        <button class="term-btn term-btn--danger" title="Disconnect" @click="tabs.close(tab.id)">
+        <button
+          class="term-btn term-btn--danger"
+          title="Disconnect"
+          @click="disconnect"
+        >
           <UnplugIcon :size="13" />
         </button>
-        <button class="term-btn" title="Fullscreen (F11)">
-          <MaximizeIcon :size="13" />
+        <button class="term-btn" title="Reconnect" @click="reconnect" v-if="tab.status === 'error'">
+          <RefreshCwIcon :size="13" />
         </button>
       </div>
     </div>
 
-    <!-- Terminal area -->
-    <div v-if="tab.status === 'connecting'" class="term-connecting">
-      <div class="term-connecting__spinner" />
-      <div class="term-connecting__text">
-        <p class="term-connecting__title">Connecting to <strong>{{ tab.host }}</strong></p>
-        <p class="term-connecting__sub">Establishing SSH connection...</p>
+    <!-- Content -->
+    <div class="term-content" ref="contentEl">
+      <!-- xterm.js container — always mounted so the Terminal instance persists -->
+      <div
+        ref="termEl"
+        class="term-xterm"
+        :class="{ 'term-xterm--hidden': tab.status !== 'connected' }"
+      />
+
+      <!-- Connecting overlay -->
+      <div v-if="tab.status === 'connecting'" class="term-overlay term-connecting">
+        <div class="term-connecting__spinner" />
+        <div class="term-connecting__text">
+          <p class="term-connecting__title">Connecting to <strong>{{ tab.host }}</strong></p>
+          <p class="term-connecting__sub">{{ tab.username ? `as ${tab.username}` : '' }} · port {{ tab.port }}</p>
+        </div>
       </div>
-    </div>
 
-    <div v-else-if="tab.status === 'error'" class="term-error">
-      <AlertCircleIcon :size="32" />
-      <p>Connection failed</p>
-      <button class="term-error__retry">Retry</button>
-    </div>
+      <!-- Error overlay -->
+      <div v-if="tab.status === 'error'" class="term-overlay term-error">
+        <AlertCircleIcon :size="32" />
+        <p class="term-error__msg">{{ errorMsg || 'Connection failed' }}</p>
+        <button class="term-error__retry" @click="reconnect">
+          <RefreshCwIcon :size="13" /> Retry
+        </button>
+      </div>
 
-    <div v-else class="term-body" :style="{ fontSize: fontSize + 'px' }">
-      <!-- This is a UI mock. In real app: mount xterm.js here -->
-      <div class="term-output" ref="outputEl">
-        <div v-for="(line, i) in termLines" :key="i" class="term-line" v-html="line" />
-        <div class="term-prompt">
-          <span class="term-ps1">
-            <span class="term-user">ubuntu</span>
-            <span class="term-at">@</span>
-            <span class="term-host">{{ tab.host }}</span>
-            <span class="term-colon">:</span>
-            <span class="term-cwd">~</span>
-            <span class="term-dollar">$</span>
-          </span>
-          <span class="term-cursor" />
+      <!-- Mock terminal (browser dev mode — no Electron) -->
+      <div v-if="!hasSsh && tab.status === 'connected'" class="term-body">
+        <div class="term-output">
+          <div v-for="(line, i) in mockLines" :key="i" class="term-line" v-html="line" />
+          <div class="term-prompt">
+            <span class="term-ps1">
+              <span class="term-user">{{ tab.username || 'user' }}</span>
+              <span class="term-at">@</span>
+              <span class="term-host">{{ tab.host }}</span>
+              <span class="term-colon">:</span>
+              <span class="term-cwd">~</span>
+              <span class="term-dollar">$</span>
+            </span>
+            <span class="term-cursor" />
+          </div>
         </div>
       </div>
     </div>
@@ -78,55 +88,223 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { Terminal } from '@xterm/xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import { WebLinksAddon } from '@xterm/addon-web-links'
 import {
-  SearchIcon, CopyIcon, ClipboardIcon, MinusSquareIcon, PlusSquareIcon,
-  PanelBottomIcon, PanelRightIcon, UnplugIcon, MaximizeIcon, AlertCircleIcon,
+  CopyIcon, ClipboardIcon, MinusSquareIcon, PlusSquareIcon,
+  UnplugIcon, AlertCircleIcon, RefreshCwIcon, EraserIcon,
 } from 'lucide-vue-next'
 import type { Tab } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
+import { useSessionsStore } from '@/stores/sessions'
 
 const props = defineProps<{ tab: Tab }>()
-const tabs = useTabsStore()
+const tabs     = useTabsStore()
+const sessions = useSessionsStore()
 
-const fontSize = ref(13)
-const outputEl = ref<HTMLElement>()
+const termEl    = ref<HTMLElement>()
+const contentEl = ref<HTMLElement>()
+const fontSize  = ref(13)
+const errorMsg  = ref('')
+const hasSsh    = !!window.parsec?.ssh
 
-const termLines = [
+let term: Terminal | null = null
+let fitAddon: FitAddon | null = null
+let resizeObserver: ResizeObserver | null = null
+
+// ── Mock lines (browser / no-SSH fallback) ─────────────────────────────────
+const mockLines = [
   `<span class="c-dim">Welcome to Ubuntu 22.04.3 LTS (GNU/Linux 5.15.0-91-generic x86_64)</span>`,
   ``,
-  `<span class="c-dim"> * Documentation:  https://help.ubuntu.com</span>`,
-  `<span class="c-dim"> * Management:     https://landscape.canonical.com</span>`,
-  `<span class="c-dim"> * Support:        https://ubuntu.com/advantage</span>`,
-  ``,
-  `<span class="c-dim">System information as of ${new Date().toUTCString()}</span>`,
-  ``,
-  `<span class="c-dim">  System load:     0.12              Processes:           142</span>`,
-  `<span class="c-dim">  Usage of /:      34.2% of 49.10GB  Users logged in:     1</span>`,
-  `<span class="c-dim">  Memory usage:    61%               IPv4 address for eth0: ${props.tab.host}</span>`,
-  `<span class="c-dim">  Swap usage:      0%</span>`,
+  `<span class="c-dim">System load:  0.08   Memory usage: 43%   Swap: 0%</span>`,
   ``,
   `<span class="c-dim">Last login: ${new Date().toDateString()} from 10.0.0.5</span>`,
   ``,
-  `<span class="c-user">ubuntu@${props.tab.host}</span><span class="c-dim">:</span><span class="c-path">~</span><span class="c-dim">$ </span><span class="c-cmd">docker ps --format "table {{.Names}}\\t{{.Status}}\\t{{.Ports}}"</span>`,
-  `<span class="c-header">NAMES                STATUS              PORTS</span>`,
-  `<span class="c-ok">nginx-prod           Up 14 days          0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp</span>`,
-  `<span class="c-ok">api-server           Up 14 days          0.0.0.0:8080->8080/tcp</span>`,
-  `<span class="c-ok">postgres-15          Up 14 days          127.0.0.1:5432->5432/tcp</span>`,
-  `<span class="c-ok">redis-7              Up 14 days          127.0.0.1:6379->6379/tcp</span>`,
-  `<span class="c-ok">prometheus           Up 3 days           0.0.0.0:9090->9090/tcp</span>`,
+  `<span class="c-user">${props.tab.username || 'user'}@${props.tab.host}</span><span class="c-dim">:</span><span class="c-path">~</span><span class="c-dim">$ </span><span class="c-cmd">uptime</span>`,
+  `<span class="c-dim"> 14:32:01 up 14 days,  3:07,  1 user,  load average: 0.08, 0.04, 0.01</span>`,
   ``,
-  `<span class="c-user">ubuntu@${props.tab.host}</span><span class="c-dim">:</span><span class="c-path">~</span><span class="c-dim">$ </span><span class="c-cmd">systemctl status nginx --no-pager -l</span>`,
-  `<span class="c-ok">● nginx.service - A high performance web server and a reverse proxy server</span>`,
-  `<span class="c-dim">     Loaded: loaded (/lib/systemd/system/nginx.service; enabled)</span>`,
-  `<span class="c-ok">     Active: <b>active (running)</b> since Mon 2024-01-15 08:23:11 UTC; 14 days ago</span>`,
-  `<span class="c-dim">    Process: 1234 ExecStartPre=/usr/sbin/nginx -t -q -g daemon on; master_process on;</span>`,
-  `<span class="c-dim">   Main PID: 1235 (nginx)</span>`,
-  `<span class="c-dim">      Tasks: 5 (limit: 4608)</span>`,
-  `<span class="c-dim">     Memory: 24.1M</span>`,
-  `<span class="c-dim">        CPU: 3min 28.402s</span>`,
+  `<span class="c-user">${props.tab.username || 'user'}@${props.tab.host}</span><span class="c-dim">:</span><span class="c-path">~</span><span class="c-dim">$ </span><span class="c-cmd">df -h /</span>`,
+  `<span class="c-header">Filesystem      Size  Used Avail Use% Mounted on</span>`,
+  `<span class="c-ok">/dev/sda1        50G   17G   31G  35% /</span>`,
   ``,
 ]
+
+// ── xterm.js setup ─────────────────────────────────────────────────────────
+
+function createTerminal() {
+  if (!termEl.value) return
+
+  term = new Terminal({
+    theme: {
+      background:    '#0d1117',
+      foreground:    '#cdd9e5',
+      cursor:        '#cdd9e5',
+      cursorAccent:  '#0d1117',
+      black:         '#484f58',
+      red:           '#ff7b72',
+      green:         '#3fb950',
+      yellow:        '#d29922',
+      blue:          '#58a6ff',
+      magenta:       '#bc8cff',
+      cyan:          '#39c5cf',
+      white:         '#b1bac4',
+      brightBlack:   '#6e7681',
+      brightRed:     '#ffa198',
+      brightGreen:   '#56d364',
+      brightYellow:  '#e3b341',
+      brightBlue:    '#79c0ff',
+      brightMagenta: '#d2a8ff',
+      brightCyan:    '#56d4dd',
+      brightWhite:   '#f0f6fc',
+    },
+    fontFamily: '"JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace',
+    fontSize:    fontSize.value,
+    lineHeight:  1.2,
+    cursorBlink: true,
+    cursorStyle: 'block',
+    scrollback:  5000,
+    allowProposedApi: true,
+  })
+
+  fitAddon = new FitAddon()
+  term.loadAddon(fitAddon)
+  term.loadAddon(new WebLinksAddon())
+  term.open(termEl.value)
+  fitAddon.fit()
+
+  // Track resize
+  resizeObserver = new ResizeObserver(() => {
+    fitAddon?.fit()
+    if (term && props.tab.status === 'connected') {
+      window.parsec?.ssh.resize(props.tab.id, term.cols, term.rows)
+    }
+  })
+  resizeObserver.observe(contentEl.value!)
+
+  term.onData((data) => {
+    window.parsec?.ssh.sendInput(props.tab.id, data)
+  })
+}
+
+// ── SSH connect / disconnect ────────────────────────────────────────────────
+
+async function connect() {
+  if (!hasSsh || !term) return
+
+  tabs.setStatus(props.tab.id, 'connecting')
+  errorMsg.value = ''
+
+  try {
+    await window.parsec!.ssh.connect(props.tab.id, {
+      host:     props.tab.host,
+      port:     props.tab.port,
+      username: props.tab.username,
+      password: props.tab.password,
+      keyPath:  props.tab.keyPath,
+      authMode: props.tab.authMode,
+      cols:     term!.cols,
+      rows:     term!.rows,
+    })
+
+    tabs.setStatus(props.tab.id, 'connected')
+    sessions.setSessionStatus(props.tab.sessionId, 'connected')
+
+    window.parsec!.ssh.onData(props.tab.id, (data) => {
+      term?.write(data)
+    })
+
+    window.parsec!.ssh.onClose(props.tab.id, () => {
+      tabs.setStatus(props.tab.id, 'error')
+      sessions.setSessionStatus(props.tab.sessionId, 'error')
+      errorMsg.value = 'Remote host closed the connection'
+    })
+
+    await nextTick()
+    fitAddon?.fit()
+    term?.focus()
+  } catch (err) {
+    tabs.setStatus(props.tab.id, 'error')
+    sessions.setSessionStatus(props.tab.sessionId, 'error')
+    errorMsg.value = typeof err === 'string' ? err : (err as Error).message ?? 'Connection failed'
+  }
+}
+
+async function reconnect() {
+  window.parsec?.ssh.offData(props.tab.id)
+  window.parsec?.ssh.offClose(props.tab.id)
+  term?.clear()
+  await connect()
+}
+
+function disconnect() {
+  window.parsec?.ssh.offData(props.tab.id)
+  window.parsec?.ssh.offClose(props.tab.id)
+  window.parsec?.ssh.disconnect(props.tab.id)
+  sessions.setSessionStatus(props.tab.sessionId, 'idle')
+  tabs.close(props.tab.id)
+}
+
+// ── Toolbar actions ─────────────────────────────────────────────────────────
+
+function copySelection() {
+  if (!term) return
+  const sel = term.getSelection()
+  if (sel) navigator.clipboard.writeText(sel)
+}
+
+async function paste() {
+  if (!term || !hasSsh) return
+  const text = await navigator.clipboard.readText()
+  window.parsec!.ssh.sendInput(props.tab.id, text)
+}
+
+function clearTerminal() {
+  term?.clear()
+}
+
+function changeFontSize(delta: number) {
+  fontSize.value = Math.max(9, Math.min(24, fontSize.value + delta))
+  if (term) {
+    term.options.fontSize = fontSize.value
+    fitAddon?.fit()
+  }
+}
+
+// ── Lifecycle ───────────────────────────────────────────────────────────────
+
+onMounted(async () => {
+  if (hasSsh) {
+    createTerminal()
+    await connect()
+  } else {
+    // Browser dev mode — simulate connection after a short delay
+    setTimeout(() => tabs.setStatus(props.tab.id, 'connected'), 800)
+  }
+})
+
+onUnmounted(() => {
+  resizeObserver?.disconnect()
+  window.parsec?.ssh.offData(props.tab.id)
+  window.parsec?.ssh.offClose(props.tab.id)
+  window.parsec?.ssh.disconnect(props.tab.id)
+  term?.dispose()
+  term = null
+})
+
+// Re-fit when this tab becomes visible
+watch(
+  () => props.tab.isActive,
+  (active) => {
+    if (active && props.tab.status === 'connected') {
+      nextTick(() => {
+        fitAddon?.fit()
+        term?.focus()
+      })
+    }
+  },
+)
 </script>
 
 <style scoped>
@@ -135,6 +313,8 @@ const termLines = [
   flex-direction: column;
   height: 100%;
   background: var(--bg-terminal);
+  position: absolute;
+  inset: 0;
 }
 
 /* Toolbar */
@@ -147,6 +327,7 @@ const termLines = [
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
+  z-index: 1;
 }
 
 .term-toolbar__left,
@@ -165,6 +346,7 @@ const termLines = [
 .dot--connected  { background: var(--status-connected); box-shadow: 0 0 5px var(--status-connected); }
 .dot--connecting { background: var(--status-connecting); animation: pulse-dot 1.2s infinite; }
 .dot--error      { background: var(--status-error); }
+.dot--idle       { background: var(--status-idle); }
 
 .term-toolbar__session {
   font-size: 12px;
@@ -175,6 +357,7 @@ const termLines = [
 .term-toolbar__host {
   font-size: 11px;
   color: var(--text-muted);
+  font-family: var(--font-mono);
 }
 
 .term-toolbar__sep {
@@ -205,12 +388,37 @@ const termLines = [
 .term-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
 .term-btn--danger:hover { color: var(--color-danger); }
 
-/* Connecting state */
-.term-connecting {
+/* Content area */
+.term-content {
   flex: 1;
+  position: relative;
+  overflow: hidden;
+}
+
+/* xterm.js mount point */
+.term-xterm {
+  position: absolute;
+  inset: 0;
+  padding: 4px 0;
+}
+.term-xterm--hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Overlays */
+.term-overlay {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  background: var(--bg-terminal);
+  z-index: 5;
+}
+
+/* Connecting */
+.term-connecting {
   gap: 16px;
   animation: fade-in var(--ease-slow);
 }
@@ -222,6 +430,7 @@ const termLines = [
   border-top-color: var(--accent-blue);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
+  flex-shrink: 0;
 }
 
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -230,29 +439,39 @@ const termLines = [
 .term-connecting__title { font-size: 14px; color: var(--text-primary); }
 .term-connecting__sub   { font-size: 12px; color: var(--text-muted); margin-top: 3px; }
 
-/* Error state */
+/* Error */
 .term-error {
-  flex: 1;
-  display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
+  gap: 12px;
   color: var(--color-danger);
 }
+
+.term-error__msg {
+  font-size: 13px;
+  color: var(--text-secondary);
+  max-width: 360px;
+  text-align: center;
+}
+
 .term-error__retry {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 6px 16px;
   background: var(--color-danger);
   color: #fff;
   border-radius: var(--r-sm);
   font-size: 12px;
+  font-weight: 500;
+  transition: opacity var(--ease-fast);
 }
+.term-error__retry:hover { opacity: 0.85; }
 
-/* Terminal body */
+/* Mock terminal (browser fallback) */
 .term-body {
-  flex: 1;
+  position: absolute;
+  inset: 0;
   overflow: hidden;
-  position: relative;
 }
 
 .term-output {
@@ -260,7 +479,7 @@ const termLines = [
   overflow-y: auto;
   padding: 12px 16px 20px;
   font-family: var(--font-mono);
-  font-size: inherit;
+  font-size: 13px;
   line-height: 1.55;
   color: #cdd9e5;
 }
@@ -268,7 +487,6 @@ const termLines = [
 .term-line { min-height: 1.55em; white-space: pre-wrap; word-break: break-all; }
 .term-line:empty { margin: 2px 0; }
 
-/* Prompt */
 .term-prompt {
   display: flex;
   align-items: center;
@@ -289,12 +507,10 @@ const termLines = [
   width: 8px;
   height: 1.2em;
   background: #cdd9e5;
-  opacity: 1;
   animation: blink-cursor 1.2s step-end infinite;
   vertical-align: text-bottom;
 }
 
-/* Terminal ANSI-like colors */
 :deep(.c-dim)    { color: #636e7b; }
 :deep(.c-ok)     { color: #7ee787; }
 :deep(.c-warn)   { color: #e3b341; }
@@ -303,7 +519,4 @@ const termLines = [
 :deep(.c-path)   { color: #79c0ff; }
 :deep(.c-cmd)    { color: #e6edf3; }
 :deep(.c-header) { color: #58a6ff; font-weight: 600; }
-:deep(b)         { color: #7ee787; font-weight: 700; }
-
-.mono { font-family: var(--font-mono); font-size: 11px; }
 </style>

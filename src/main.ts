@@ -1,6 +1,7 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
+import '@xterm/xterm/css/xterm.css'
 import './styles/vars.css'
 import './styles/main.css'
 

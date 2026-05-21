@@ -83,7 +83,7 @@
                 <label class="field__label">Private Key Path</label>
                 <div class="file-input">
                   <input v-model="form.keyPath" class="field__input" placeholder="~/.ssh/id_rsa" />
-                  <button class="file-input__browse">Browse</button>
+                  <button class="file-input__browse" @click="browseKeyFile">Browse</button>
                 </div>
               </div>
             </template>
@@ -162,17 +162,40 @@ function selectType(type: SessionType) {
 
 const canSubmit = computed(() => form.value.name.trim() && form.value.host.trim())
 
+async function browseKeyFile() {
+  if (!window.parsec?.dialog) return
+  const filePath = await window.parsec.dialog.openFile({
+    title: 'Select Private Key',
+    filters: [
+      { name: 'Private Keys', extensions: ['pem', 'key', 'ppk', ''] },
+      { name: 'All Files',    extensions: ['*'] },
+    ],
+  })
+  if (filePath) form.value.keyPath = filePath
+}
+
 function saveAndClose() {
   if (!canSubmit.value) return
-  sessions.addSession({ ...form.value })
+  sessions.addSession({
+    ...form.value,
+    authMode: authMode.value,
+  })
   ui.showNewSession = false
 }
 
 function saveAndConnect() {
   if (!canSubmit.value) return
   const id = `s${Date.now()}`
-  sessions.addSession({ ...form.value })
-  tabs.open({ id, name: form.value.name, type: form.value.type, host: form.value.host })
+  const session = {
+    ...form.value,
+    id,
+    authMode: authMode.value,
+    status: 'idle' as const,
+  }
+  sessions.addSession(session)
+  // Open with full session info so TerminalView has credentials
+  const stored = sessions.allSessions.find(s => s.id === id) ?? session as any
+  tabs.open(stored)
   ui.showNewSession = false
 }
 </script>

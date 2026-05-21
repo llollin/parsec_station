@@ -1,5 +1,6 @@
-export type SessionType = 'ssh' | 'rdp' | 'vnc' | 'sftp' | 'telnet' | 'serial'
+export type SessionType   = 'ssh' | 'rdp' | 'vnc' | 'sftp' | 'telnet' | 'serial'
 export type SessionStatus = 'idle' | 'connecting' | 'connected' | 'error'
+export type AuthMode      = 'password' | 'key'
 
 export interface Session {
   id: string
@@ -8,6 +9,9 @@ export interface Session {
   host: string
   port: number
   username?: string
+  password?: string
+  keyPath?: string
+  authMode?: AuthMode
   group?: string
   description?: string
   isFavorite?: boolean
@@ -29,24 +33,29 @@ export interface Tab {
   title: string
   type: SessionType
   host: string
+  port: number
+  username?: string
+  password?: string
+  keyPath?: string
+  authMode?: AuthMode
   status: SessionStatus
   isActive: boolean
 }
 
 export const SESSION_DEFAULTS: Record<SessionType, number> = {
-  ssh: 22,
-  sftp: 22,
-  rdp: 3389,
-  vnc: 5900,
+  ssh:    22,
+  sftp:   22,
+  rdp:    3389,
+  vnc:    5900,
   telnet: 23,
   serial: 0,
 }
 
 export const SESSION_LABELS: Record<SessionType, string> = {
-  ssh: 'SSH',
-  sftp: 'SFTP',
-  rdp: 'RDP',
-  vnc: 'VNC',
+  ssh:    'SSH',
+  sftp:   'SFTP',
+  rdp:    'RDP',
+  vnc:    'VNC',
   telnet: 'Telnet',
   serial: 'Serial',
 }

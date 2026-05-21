@@ -7,8 +7,13 @@
       <main class="main-area">
         <TabBar />
         <div class="content-area">
-          <WelcomeScreen v-if="!tabs.activeTab" />
-          <TerminalView v-else :key="tabs.activeTab.id" :tab="tabs.activeTab" />
+          <WelcomeScreen v-if="tabs.tabs.length === 0" />
+          <TerminalView
+            v-for="tab in tabs.tabs"
+            :key="tab.id"
+            :tab="tab"
+            v-show="tab.isActive"
+          />
         </div>
       </main>
     </div>

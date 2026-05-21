@@ -1,16 +1,11 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { Tab, SessionType } from '@/types'
+import type { Tab, Session, SessionType, SessionStatus } from '@/types'
 
 export const useTabsStore = defineStore('tabs', () => {
-  const tabs = ref<Tab[]>([
-    { id: 't1', sessionId: 's1', title: 'prod-web-01',    type: 'ssh', host: '10.0.1.10',      status: 'connected', isActive: true  },
-    { id: 't2', sessionId: 's2', title: 'prod-db',        type: 'ssh', host: '10.0.1.20',      status: 'connected', isActive: false },
-    { id: 't3', sessionId: 's3', title: 'k8s-master',     type: 'ssh', host: '10.0.1.30',      status: 'connected', isActive: false },
-    { id: 't4', sessionId: 's13', title: 'pi-4',          type: 'ssh', host: '192.168.1.10',   status: 'connected', isActive: false },
-  ])
+  const tabs = ref<Tab[]>([])
 
-  const activeTab = computed(() => tabs.value.find(t => t.isActive) ?? null)
+  const activeTab  = computed(() => tabs.value.find(t => t.isActive) ?? null)
   const hasWelcome = computed(() => tabs.value.length === 0)
 
   function activate(tabId: string) {
@@ -27,23 +22,54 @@ export const useTabsStore = defineStore('tabs', () => {
     }
   }
 
-  function open(session: { id: string; name: string; type: SessionType; host: string }) {
+  function open(session: Session) {
     const existing = tabs.value.find(t => t.sessionId === session.id)
     if (existing) { activate(existing.id); return }
 
     const tab: Tab = {
-      id: `t${Date.now()}`,
+      id:        `t${Date.now()}`,
       sessionId: session.id,
-      title: session.name,
-      type: session.type,
-      host: session.host,
-      status: 'connecting',
-      isActive: false,
+      title:     session.name,
+      type:      session.type,
+      host:      session.host,
+      port:      session.port,
+      username:  session.username,
+      password:  session.password,
+      keyPath:   session.keyPath,
+      authMode:  session.authMode,
+      status:    'connecting',
+      isActive:  false,
     }
     tabs.value.push(tab)
     activate(tab.id)
-    setTimeout(() => { tab.status = 'connected' }, 1400)
   }
 
-  return { tabs, activeTab, hasWelcome, activate, close, open }
+  function openQuick(params: {
+    name: string; type: SessionType; host: string; port: number
+    username?: string; password?: string; keyPath?: string; authMode?: 'password' | 'key'
+  }) {
+    const tab: Tab = {
+      id:        `t${Date.now()}`,
+      sessionId: `quick_${Date.now()}`,
+      title:     params.name || params.host,
+      type:      params.type,
+      host:      params.host,
+      port:      params.port,
+      username:  params.username,
+      password:  params.password,
+      keyPath:   params.keyPath,
+      authMode:  params.authMode,
+      status:    'connecting',
+      isActive:  false,
+    }
+    tabs.value.push(tab)
+    activate(tab.id)
+  }
+
+  function setStatus(tabId: string, status: SessionStatus) {
+    const tab = tabs.value.find(t => t.id === tabId)
+    if (tab) tab.status = status
+  }
+
+  return { tabs, activeTab, hasWelcome, activate, close, open, openQuick, setStatus }
 })
