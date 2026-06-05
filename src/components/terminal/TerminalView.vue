@@ -49,11 +49,39 @@
       />
 
       <!-- Connecting overlay -->
-      <div v-if="tab.status === 'connecting'" class="term-overlay term-connecting">
+      <div v-if="tab.status === 'connecting' && !kbdPrompts.length" class="term-overlay term-connecting">
         <div class="term-connecting__spinner" />
         <div class="term-connecting__text">
           <p class="term-connecting__title">Connecting to <strong>{{ tab.host }}</strong></p>
           <p class="term-connecting__sub">{{ tab.username ? `as ${tab.username}` : '' }} · port {{ tab.port }}</p>
+        </div>
+      </div>
+
+      <!-- Keyboard-interactive / credentials overlay -->
+      <div v-if="kbdPrompts.length" class="term-overlay term-creds" @keydown.stop>
+        <div class="cred-box">
+          <div class="cred-box__header">
+            <KeyIcon :size="15" />
+            <span>Authentication — {{ tab.host }}</span>
+          </div>
+          <div class="cred-box__body">
+            <div v-for="(p, i) in kbdPrompts" :key="i" class="cred-field">
+              <label class="cred-label">{{ p.prompt.replace(/:?\s*$/, '') }}</label>
+              <input
+                :ref="el => { if (el && i === 0) (el as HTMLInputElement).focus() }"
+                class="cred-input"
+                :type="p.echo ? 'text' : 'password'"
+                v-model="kbdAnswers[i]"
+                @keydown.enter="submitKbd"
+              />
+            </div>
+          </div>
+          <div class="cred-box__footer">
+            <button class="cred-btn cred-btn--ghost" @click="disconnect">Cancel</button>
+            <button class="cred-btn cred-btn--primary" @click="submitKbd">
+              <LogInIcon :size="13" /> Authenticate
+            </button>
+          </div>
         </div>
       </div>
 
@@ -89,12 +117,15 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import {
   CopyIcon, ClipboardIcon, MinusSquareIcon, PlusSquareIcon,
   UnplugIcon, AlertCircleIcon, RefreshCwIcon, EraserIcon,
+  KeyIcon, LogInIcon,
 } from 'lucide-vue-next'
 import type { Tab } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
@@ -108,11 +139,20 @@ const termEl    = ref<HTMLElement>()
 const contentEl = ref<HTMLElement>()
 const fontSize  = ref(13)
 const errorMsg  = ref('')
-const hasSsh    = !!window.parsec?.ssh
+const hasSsh    = '__TAURI_INTERNALS__' in window
+
+// Keyboard-interactive state
+const kbdPrompts = ref<{ prompt: string; echo: boolean }[]>([])
+const kbdAnswers = ref<string[]>([])
 
 let term: Terminal | null = null
 let fitAddon: FitAddon | null = null
 let resizeObserver: ResizeObserver | null = null
+
+// Tauri event unlisten functions
+let unlistenData: UnlistenFn | null = null
+let unlistenClose: UnlistenFn | null = null
+let unlistenKbd: UnlistenFn | null = null
 
 // ── Mock lines (browser / no-SSH fallback) ─────────────────────────────────
 const mockLines = [
@@ -178,17 +218,23 @@ function createTerminal() {
   resizeObserver = new ResizeObserver(() => {
     fitAddon?.fit()
     if (term && props.tab.status === 'connected') {
-      window.parsec?.ssh.resize(props.tab.id, term.cols, term.rows)
+      invoke('ssh_resize', { tabId: props.tab.id, cols: term.cols, rows: term.rows }).catch(() => {})
     }
   })
   resizeObserver.observe(contentEl.value!)
 
   term.onData((data) => {
-    window.parsec?.ssh.sendInput(props.tab.id, data)
+    invoke('ssh_send_input', { tabId: props.tab.id, data }).catch(() => {})
   })
 }
 
 // ── SSH connect / disconnect ────────────────────────────────────────────────
+
+function cleanupListeners() {
+  unlistenData?.(); unlistenData = null
+  unlistenClose?.(); unlistenClose = null
+  unlistenKbd?.(); unlistenKbd = null
+}
 
 async function connect() {
   if (!hasSsh || !term) return
@@ -196,35 +242,43 @@ async function connect() {
   tabs.setStatus(props.tab.id, 'connecting')
   errorMsg.value = ''
 
+  // Register listeners before calling connect so no events are missed
+  unlistenData = await listen<string>(`ssh_data_${props.tab.id}`, (e) => term?.write(e.payload))
+  unlistenClose = await listen(`ssh_closed_${props.tab.id}`, () => {
+    tabs.setStatus(props.tab.id, 'error')
+    sessions.setSessionStatus(props.tab.sessionId, 'error')
+    errorMsg.value = 'Remote host closed the connection'
+  })
+  unlistenKbd = await listen<{ prompts: { prompt: string; echo: boolean }[] }>(
+    `ssh_keyboard_${props.tab.id}`,
+    (e) => {
+      kbdPrompts.value = e.payload.prompts
+      kbdAnswers.value = e.payload.prompts.map(() => '')
+    },
+  )
+
   try {
-    await window.parsec!.ssh.connect(props.tab.id, {
-      host:     props.tab.host,
-      port:     props.tab.port,
-      username: props.tab.username,
-      password: props.tab.password,
-      keyPath:  props.tab.keyPath,
-      authMode: props.tab.authMode,
-      cols:     term!.cols,
-      rows:     term!.rows,
+    await invoke('ssh_connect', {
+      tabId: props.tab.id,
+      config: {
+        host:     props.tab.host,
+        port:     props.tab.port,
+        username: props.tab.username,
+        password: props.tab.password,
+        keyPath:  props.tab.keyPath,
+        authMode: props.tab.authMode,
+        cols:     term!.cols,
+        rows:     term!.rows,
+      },
     })
 
     tabs.setStatus(props.tab.id, 'connected')
     sessions.setSessionStatus(props.tab.sessionId, 'connected')
-
-    window.parsec!.ssh.onData(props.tab.id, (data) => {
-      term?.write(data)
-    })
-
-    window.parsec!.ssh.onClose(props.tab.id, () => {
-      tabs.setStatus(props.tab.id, 'error')
-      sessions.setSessionStatus(props.tab.sessionId, 'error')
-      errorMsg.value = 'Remote host closed the connection'
-    })
-
     await nextTick()
     fitAddon?.fit()
     term?.focus()
   } catch (err) {
+    cleanupListeners()
     tabs.setStatus(props.tab.id, 'error')
     sessions.setSessionStatus(props.tab.sessionId, 'error')
     errorMsg.value = typeof err === 'string' ? err : (err as Error).message ?? 'Connection failed'
@@ -232,16 +286,23 @@ async function connect() {
 }
 
 async function reconnect() {
-  window.parsec?.ssh.offData(props.tab.id)
-  window.parsec?.ssh.offClose(props.tab.id)
+  cleanupListeners()
   term?.clear()
   await connect()
 }
 
-function disconnect() {
-  window.parsec?.ssh.offData(props.tab.id)
-  window.parsec?.ssh.offClose(props.tab.id)
-  window.parsec?.ssh.disconnect(props.tab.id)
+async function submitKbd() {
+  const answers = [...kbdAnswers.value]
+  kbdPrompts.value = []
+  kbdAnswers.value = []
+  await invoke('ssh_keyboard_response', { tabId: props.tab.id, answers })
+}
+
+async function disconnect() {
+  cleanupListeners()
+  await invoke('ssh_disconnect', { tabId: props.tab.id }).catch(() => {})
+  kbdPrompts.value = []
+  kbdAnswers.value = []
   sessions.setSessionStatus(props.tab.sessionId, 'idle')
   tabs.close(props.tab.id)
 }
@@ -257,7 +318,7 @@ function copySelection() {
 async function paste() {
   if (!term || !hasSsh) return
   const text = await navigator.clipboard.readText()
-  window.parsec!.ssh.sendInput(props.tab.id, text)
+  invoke('ssh_send_input', { tabId: props.tab.id, data: text }).catch(() => {})
 }
 
 function clearTerminal() {
@@ -286,9 +347,8 @@ onMounted(async () => {
 
 onUnmounted(() => {
   resizeObserver?.disconnect()
-  window.parsec?.ssh.offData(props.tab.id)
-  window.parsec?.ssh.offClose(props.tab.id)
-  window.parsec?.ssh.disconnect(props.tab.id)
+  cleanupListeners()
+  invoke('ssh_disconnect', { tabId: props.tab.id }).catch(() => {})
   term?.dispose()
   term = null
 })
@@ -519,4 +579,82 @@ watch(
 :deep(.c-path)   { color: #79c0ff; }
 :deep(.c-cmd)    { color: #e6edf3; }
 :deep(.c-header) { color: #58a6ff; font-weight: 600; }
+
+/* Credentials overlay */
+.term-creds { background: rgba(13, 17, 23, 0.85); backdrop-filter: blur(4px); }
+
+.cred-box {
+  width: 360px;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-lg);
+  box-shadow: 0 20px 60px rgba(0,0,0,.5);
+  overflow: hidden;
+  animation: fade-in var(--ease-normal);
+}
+
+.cred-box__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 18px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.cred-box__body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cred-field { display: flex; flex-direction: column; gap: 5px; }
+
+.cred-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.cred-input {
+  height: 32px;
+  padding: 0 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-sm);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: var(--font-mono);
+  transition: border-color var(--ease-fast);
+  width: 100%;
+}
+.cred-input:focus { border-color: var(--accent-blue); outline: none; }
+
+.cred-box__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.cred-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  font-weight: 500;
+  transition: all var(--ease-fast);
+}
+.cred-btn--ghost   { color: var(--text-secondary); }
+.cred-btn--ghost:hover { color: var(--text-primary); background: var(--bg-hover); }
+.cred-btn--primary { background: var(--accent-blue); color: #fff; }
+.cred-btn--primary:hover { opacity: .85; }
 </style>

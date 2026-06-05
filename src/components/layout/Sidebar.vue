@@ -20,9 +20,25 @@
     <div class="sidebar__content">
       <SessionTree v-if="ui.activePanel === 'sessions'" />
 
-      <div v-else-if="ui.activePanel === 'sftp'" class="sidebar__placeholder">
-        <FolderOpenIcon :size="32" />
-        <p>Open a SFTP session<br />to browse files</p>
+      <div v-else-if="ui.activePanel === 'sftp'" class="sftp-panel">
+        <div v-if="sftpTabs.length === 0" class="sidebar__placeholder">
+          <FolderOpenIcon :size="32" />
+          <p>Open a SFTP session<br />to browse files</p>
+        </div>
+        <template v-else>
+          <div class="sftp-panel__label">Open connections</div>
+          <button
+            v-for="t in sftpTabs"
+            :key="t.id"
+            class="sftp-session-item"
+            :class="{ 'sftp-session-item--active': t.isActive }"
+            @click="tabs.activate(t.id)"
+          >
+            <span class="sftp-session-item__dot" :class="`dot--${t.status}`" />
+            <span class="sftp-session-item__name">{{ t.title }}</span>
+            <span class="sftp-session-item__host">{{ t.host }}</span>
+          </button>
+        </template>
       </div>
 
       <div v-else-if="ui.activePanel === 'macros'" class="sidebar__placeholder">
@@ -48,8 +64,12 @@ import {
 } from 'lucide-vue-next'
 import SessionTree from '@/components/sessions/SessionTree.vue'
 import { useUiStore } from '@/stores/ui'
+import { useTabsStore } from '@/stores/tabs'
 
 const ui = useUiStore()
+const tabs = useTabsStore()
+
+const sftpTabs = computed(() => tabs.tabs.filter(t => t.type === 'sftp'))
 
 const panelTitle = computed(() => ({
   sessions: 'Sessions',
@@ -136,4 +156,63 @@ const panelTitle = computed(() => ({
   text-decoration: underline;
 }
 .sidebar__link:hover { opacity: .8; }
+
+/* SFTP panel */
+.sftp-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.sftp-panel__label {
+  padding: 8px 12px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.sftp-session-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  height: 36px;
+  cursor: pointer;
+  transition: background var(--ease-fast);
+  text-align: left;
+}
+.sftp-session-item:hover { background: var(--bg-hover); }
+.sftp-session-item--active { background: var(--bg-active); }
+
+.sftp-session-item__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.dot--connected  { background: var(--status-connected); }
+.dot--connecting { background: var(--status-connecting); }
+.dot--error      { background: var(--status-error); }
+.dot--idle       { background: var(--status-idle); }
+
+.sftp-session-item__name {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sftp-session-item__host {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  flex-shrink: 0;
+}
 </style>

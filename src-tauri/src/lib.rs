@@ -1,0 +1,842 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
+use russh::keys::{load_secret_key, PrivateKeyWithHashAlg};
+use russh::ChannelMsg;
+use russh_sftp::client::SftpSession;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, State};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::{mpsc, oneshot, Mutex};
+
+// ─── Managed State ────────────────────────────────────────────────────────────
+
+pub struct SshState(pub Arc<Mutex<HashMap<String, SshConn>>>);
+pub struct KbdState(pub Arc<Mutex<HashMap<String, oneshot::Sender<Vec<String>>>>>);
+pub struct RdpState(pub Arc<Mutex<HashMap<String, RdpProc>>>);
+pub struct SftpState(pub Arc<Mutex<HashMap<String, SftpConn>>>);
+
+struct SshConn {
+    cmd_tx: mpsc::Sender<SshCmd>,
+}
+
+enum SshCmd {
+    Input(String),
+    Resize { cols: u32, rows: u32 },
+    Disconnect,
+}
+
+struct RdpProc {
+    kill_tx: mpsc::Sender<()>,
+}
+
+struct SftpConn {
+    sftp: Arc<SftpSession>,
+    _handle: Handle<ClientHandler>,
+}
+
+// ─── Serializable config types ────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SshConfig {
+    host: String,
+    port: u16,
+    username: Option<String>,
+    password: Option<String>,
+    key_path: Option<String>,
+    auth_mode: Option<String>,
+    cols: u32,
+    rows: u32,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct RdpConfig {
+    host: String,
+    port: Option<u16>,
+    username: Option<String>,
+    password: Option<String>,
+    width: Option<u32>,
+    height: Option<u32>,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct FileEntry {
+    name: String,
+    path: String,
+    is_dir: bool,
+    is_symlink: bool,
+    size: u64,
+    modified: Option<u64>,
+    permissions: Option<u32>,
+}
+
+// ─── russh client Handler ─────────────────────────────────────────────────────
+
+struct ClientHandler;
+
+impl client::Handler for ClientHandler {
+    type Error = anyhow::Error;
+
+    fn check_server_key(
+        &mut self,
+        _server_public_key: &russh::keys::ssh_key::PublicKey,
+    ) -> impl std::future::Future<Output = Result<bool, Self::Error>> + Send {
+        async { Ok(true) }
+    }
+}
+
+// ─── SSH Commands ─────────────────────────────────────────────────────────────
+
+#[tauri::command]
+async fn ssh_connect(
+    app: AppHandle,
+    tab_id: String,
+    config: SshConfig,
+    ssh_state: State<'_, SshState>,
+    kbd_state: State<'_, KbdState>,
+) -> Result<String, String> {
+    if let Some(conn) = ssh_state.0.lock().await.remove(&tab_id) {
+        let _ = conn.cmd_tx.send(SshCmd::Disconnect).await;
+    }
+
+    let addr = (config.host.as_str(), config.port);
+    let ssh_cfg = Arc::new(client::Config::default());
+
+    let mut handle = client::connect(ssh_cfg, addr, ClientHandler)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let username = config.username.clone().unwrap_or_else(|| "root".to_string());
+
+    authenticate(&mut handle, &username, &config, &app, &tab_id, &kbd_state.0)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut channel = handle.channel_open_session().await.map_err(|e| e.to_string())?;
+    channel
+        .request_pty(false, "xterm-256color", config.cols, config.rows, 0, 0, &[])
+        .await
+        .map_err(|e| e.to_string())?;
+    channel.request_shell(false).await.map_err(|e| e.to_string())?;
+
+    let (cmd_tx, mut cmd_rx) = mpsc::channel::<SshCmd>(32);
+    ssh_state.0.lock().await.insert(tab_id.clone(), SshConn { cmd_tx });
+
+    let app2 = app.clone();
+    let tab_id2 = tab_id.clone();
+    let ssh_state2 = ssh_state.0.clone();
+
+    tokio::spawn(async move {
+        let _session = handle; // keep session alive
+        loop {
+            tokio::select! {
+                cmd = cmd_rx.recv() => match cmd {
+                    Some(SshCmd::Input(data)) => { let _ = channel.data(data.as_bytes()).await; }
+                    Some(SshCmd::Resize { cols, rows }) => {
+                        let _ = channel.window_change(cols, rows, 0, 0).await;
+                    }
+                    Some(SshCmd::Disconnect) | None => { let _ = channel.close().await; break; }
+                },
+                msg = channel.wait() => match msg {
+                    Some(ChannelMsg::Data { ref data }) => {
+                        let _ = app2.emit(
+                            &format!("ssh_data_{}", tab_id2),
+                            String::from_utf8_lossy(data).to_string(),
+                        );
+                    }
+                    Some(ChannelMsg::ExtendedData { ref data, .. }) => {
+                        let _ = app2.emit(
+                            &format!("ssh_data_{}", tab_id2),
+                            String::from_utf8_lossy(data).to_string(),
+                        );
+                    }
+                    None
+                    | Some(ChannelMsg::Eof)
+                    | Some(ChannelMsg::Close)
+                    | Some(ChannelMsg::ExitStatus { .. }) => {
+                        let _ = app2.emit(&format!("ssh_closed_{}", tab_id2), ());
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        ssh_state2.lock().await.remove(&tab_id2);
+    });
+
+    Ok("connected".to_string())
+}
+
+#[tauri::command]
+async fn ssh_send_input(
+    tab_id: String,
+    data: String,
+    ssh_state: State<'_, SshState>,
+) -> Result<(), String> {
+    if let Some(conn) = ssh_state.0.lock().await.get(&tab_id) {
+        let _ = conn.cmd_tx.send(SshCmd::Input(data)).await;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn ssh_resize(
+    tab_id: String,
+    cols: u32,
+    rows: u32,
+    ssh_state: State<'_, SshState>,
+) -> Result<(), String> {
+    if let Some(conn) = ssh_state.0.lock().await.get(&tab_id) {
+        let _ = conn.cmd_tx.send(SshCmd::Resize { cols, rows }).await;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn ssh_disconnect(tab_id: String, ssh_state: State<'_, SshState>) -> Result<(), String> {
+    if let Some(conn) = ssh_state.0.lock().await.remove(&tab_id) {
+        let _ = conn.cmd_tx.send(SshCmd::Disconnect).await;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn ssh_keyboard_response(
+    tab_id: String,
+    answers: Vec<String>,
+    kbd_state: State<'_, KbdState>,
+) -> Result<(), String> {
+    if let Some(tx) = kbd_state.0.lock().await.remove(&tab_id) {
+        let _ = tx.send(answers);
+    }
+    Ok(())
+}
+
+// ─── SSH auth helpers ─────────────────────────────────────────────────────────
+
+async fn authenticate(
+    handle: &mut Handle<ClientHandler>,
+    username: &str,
+    config: &SshConfig,
+    app: &AppHandle,
+    tab_id: &str,
+    kbd_state: &Arc<Mutex<HashMap<String, oneshot::Sender<Vec<String>>>>>,
+) -> anyhow::Result<()> {
+    // Key-based auth
+    if config.auth_mode.as_deref() == Some("key") {
+        if let Some(ref key_path) = config.key_path {
+            let key = load_secret_key(key_path, None)
+                .map_err(|e| anyhow::anyhow!("Failed to load key: {e}"))?;
+            let key_with_alg = PrivateKeyWithHashAlg::new(Arc::new(key), None);
+            match handle.authenticate_publickey(username, key_with_alg).await? {
+                AuthResult::Success => return Ok(()),
+                _ => anyhow::bail!("Public key authentication failed"),
+            }
+        }
+    }
+
+    // Password auth
+    if let Some(ref pwd) = config.password {
+        if matches!(
+            handle.authenticate_password(username, pwd).await?,
+            AuthResult::Success
+        ) {
+            return Ok(());
+        }
+        // Many Ubuntu/Debian servers use keyboard-interactive even with a password
+        if kbd_with_password(handle, username, pwd).await? {
+            return Ok(());
+        }
+        anyhow::bail!("Authentication failed");
+    }
+
+    // No credentials — ask frontend via keyboard-interactive prompts
+    kbd_with_frontend(handle, username, app, tab_id, kbd_state).await
+}
+
+async fn kbd_with_password(
+    handle: &mut Handle<ClientHandler>,
+    username: &str,
+    password: &str,
+) -> anyhow::Result<bool> {
+    let mut resp = handle.authenticate_keyboard_interactive_start(username, None).await?;
+    loop {
+        match resp {
+            KeyboardInteractiveAuthResponse::Success => return Ok(true),
+            KeyboardInteractiveAuthResponse::Failure { .. } => return Ok(false),
+            KeyboardInteractiveAuthResponse::InfoRequest { ref prompts, .. } => {
+                let answers: Vec<String> = prompts.iter().map(|_| password.to_string()).collect();
+                resp = handle.authenticate_keyboard_interactive_respond(answers).await?;
+            }
+        }
+    }
+}
+
+async fn kbd_with_frontend(
+    handle: &mut Handle<ClientHandler>,
+    username: &str,
+    app: &AppHandle,
+    tab_id: &str,
+    kbd_state: &Arc<Mutex<HashMap<String, oneshot::Sender<Vec<String>>>>>,
+) -> anyhow::Result<()> {
+    #[derive(Serialize, Clone)]
+    struct KbdPayload {
+        prompts: Vec<KbdPrompt>,
+    }
+    #[derive(Serialize, Clone)]
+    struct KbdPrompt {
+        prompt: String,
+        echo: bool,
+    }
+
+    let mut resp = handle.authenticate_keyboard_interactive_start(username, None).await?;
+    loop {
+        match resp {
+            KeyboardInteractiveAuthResponse::Success => return Ok(()),
+            KeyboardInteractiveAuthResponse::Failure { .. } => {
+                anyhow::bail!("Authentication failed")
+            }
+            KeyboardInteractiveAuthResponse::InfoRequest { ref prompts, .. } => {
+                let payload = KbdPayload {
+                    prompts: prompts
+                        .iter()
+                        .map(|p| KbdPrompt { prompt: p.prompt.clone(), echo: p.echo })
+                        .collect(),
+                };
+                let (tx, rx) = oneshot::channel::<Vec<String>>();
+                kbd_state.lock().await.insert(tab_id.to_string(), tx);
+                app.emit(&format!("ssh_keyboard_{}", tab_id), payload)?;
+                let answers =
+                    rx.await.map_err(|_| anyhow::anyhow!("Keyboard-interactive cancelled"))?;
+                resp = handle.authenticate_keyboard_interactive_respond(answers).await?;
+            }
+        }
+    }
+}
+
+// ─── RDP Commands ─────────────────────────────────────────────────────────────
+
+#[tauri::command]
+async fn rdp_connect(
+    app: AppHandle,
+    tab_id: String,
+    config: RdpConfig,
+    rdp_state: State<'_, RdpState>,
+) -> Result<String, String> {
+    if let Some(proc) = rdp_state.0.lock().await.remove(&tab_id) {
+        let _ = proc.kill_tx.send(()).await;
+    }
+
+    let (kill_tx, kill_rx) = mpsc::channel::<()>(1);
+    rdp_state.0.lock().await.insert(tab_id.clone(), RdpProc { kill_tx });
+
+    let app2 = app.clone();
+    let tab_id2 = tab_id.clone();
+    let state2 = rdp_state.0.clone();
+    let cfg = config.clone();
+
+    tokio::spawn(async move {
+        launch_rdp(app2, tab_id2, cfg, kill_rx, state2).await;
+    });
+
+    Ok("launched".to_string())
+}
+
+async fn launch_rdp(
+    app: AppHandle,
+    tab_id: String,
+    config: RdpConfig,
+    mut kill_rx: mpsc::Receiver<()>,
+    rdp_state: Arc<Mutex<HashMap<String, RdpProc>>>,
+) {
+    #[cfg(windows)]
+    let spawn_result = launch_rdp_windows(&tab_id, &config).await;
+    #[cfg(not(windows))]
+    let spawn_result = launch_rdp_xfreerdp(&config).await;
+
+    let mut child = match spawn_result {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = app.emit(&format!("rdp_error_{}", tab_id), e);
+            rdp_state.lock().await.remove(&tab_id);
+            return;
+        }
+    };
+
+    let _ = app.emit(&format!("rdp_launched_{}", tab_id), ());
+
+    tokio::select! {
+        status = child.wait() => {
+            match status {
+                Ok(s) => {
+                    let _ = app.emit(&format!("rdp_closed_{}", tab_id), s.code().unwrap_or(-1));
+                }
+                Err(e) => {
+                    let _ = app.emit(&format!("rdp_error_{}", tab_id), e.to_string());
+                }
+            }
+        }
+        _ = kill_rx.recv() => {
+            let _ = child.kill().await;
+            let _ = app.emit(&format!("rdp_closed_{}", tab_id), 0i32);
+        }
+    }
+
+    rdp_state.lock().await.remove(&tab_id);
+
+    let rdp_path = std::env::temp_dir().join(format!("parsec_{}.rdp", tab_id));
+    let _ = std::fs::remove_file(&rdp_path);
+
+    #[cfg(windows)]
+    if config.password.is_some() {
+        cmdkey_delete(&config.host);
+    }
+}
+
+#[cfg(windows)]
+async fn launch_rdp_windows(
+    tab_id: &str,
+    config: &RdpConfig,
+) -> Result<tokio::process::Child, String> {
+    let host = &config.host;
+    let port = config.port.unwrap_or(3389);
+    let width = config.width.unwrap_or(1280);
+    let height = config.height.unwrap_or(800);
+
+    if let (Some(ref user), Some(ref pass)) = (&config.username, &config.password) {
+        cmdkey_store(host, user, pass).await;
+    }
+
+    let rdp_content = build_rdp_file(host, port, width, height, &config.username);
+    let rdp_path = std::env::temp_dir().join(format!("parsec_{}.rdp", tab_id));
+    std::fs::write(&rdp_path, rdp_content).map_err(|e| e.to_string())?;
+
+    let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    let mstsc =
+        std::path::Path::new(&system_root).join("System32").join("mstsc.exe");
+
+    tokio::process::Command::new(mstsc)
+        .arg(&rdp_path)
+        .spawn()
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+async fn launch_rdp_xfreerdp(config: &RdpConfig) -> Result<tokio::process::Child, String> {
+    let mut args = vec![
+        format!("/v:{}:{}", config.host, config.port.unwrap_or(3389)),
+        format!("/size:{}x{}", config.width.unwrap_or(1280), config.height.unwrap_or(800)),
+        "+clipboard".to_string(),
+        "/cert:ignore".to_string(),
+    ];
+    if let Some(ref u) = config.username { args.push(format!("/u:{}", u)); }
+    if let Some(ref p) = config.password { args.push(format!("/p:{}", p)); }
+    tokio::process::Command::new("xfreerdp")
+        .args(&args)
+        .spawn()
+        .map_err(|e| format!("xfreerdp not found: {e}"))
+}
+
+fn build_rdp_file(host: &str, port: u16, w: u32, h: u32, username: &Option<String>) -> String {
+    let mut lines = vec![
+        format!("full address:s:{}:{}", host, port),
+        "screen mode id:i:1".into(),
+        format!("desktopwidth:i:{}", w),
+        format!("desktopheight:i:{}", h),
+        "session bpp:i:32".into(),
+        "compression:i:1".into(),
+        "authentication level:i:2".into(),
+        "negotiate security layer:i:1".into(),
+        "redirectclipboard:i:1".into(),
+        "autoreconnection enabled:i:1".into(),
+    ];
+    if let Some(ref u) = username { lines.push(format!("username:s:{}", u)); }
+    lines.push("prompt for credentials:i:0".into());
+    lines.join("\r\n")
+}
+
+#[cfg(windows)]
+async fn cmdkey_store(host: &str, username: &str, password: &str) {
+    let target = format!("TERMSRV/{}", host);
+    let _ = tokio::process::Command::new("cmdkey.exe")
+        .args([
+            format!("/generic:{}", target),
+            format!("/user:{}", username),
+            format!("/pass:{}", password),
+        ])
+        .output()
+        .await;
+}
+
+#[cfg(windows)]
+fn cmdkey_delete(host: &str) {
+    let _ = std::process::Command::new("cmdkey.exe")
+        .arg(format!("/delete:TERMSRV/{}", host))
+        .output();
+}
+
+#[tauri::command]
+async fn rdp_disconnect(tab_id: String, rdp_state: State<'_, RdpState>) -> Result<(), String> {
+    if let Some(proc) = rdp_state.0.lock().await.remove(&tab_id) {
+        let _ = proc.kill_tx.send(()).await;
+    }
+    Ok(())
+}
+
+// ─── SFTP helpers ─────────────────────────────────────────────────────────────
+
+async fn get_sftp(
+    sftp_state: &State<'_, SftpState>,
+    tab_id: &str,
+) -> Result<Arc<SftpSession>, String> {
+    sftp_state
+        .0
+        .lock()
+        .await
+        .get(tab_id)
+        .map(|c| c.sftp.clone())
+        .ok_or_else(|| "SFTP session not found".to_string())
+}
+
+// ─── SFTP Commands ────────────────────────────────────────────────────────────
+
+#[tauri::command]
+async fn sftp_connect(
+    app: AppHandle,
+    tab_id: String,
+    config: SshConfig,
+    sftp_state: State<'_, SftpState>,
+    kbd_state: State<'_, KbdState>,
+) -> Result<String, String> {
+    sftp_state.0.lock().await.remove(&tab_id);
+
+    let addr = (config.host.as_str(), config.port);
+    let ssh_cfg = Arc::new(client::Config::default());
+    let mut handle = client::connect(ssh_cfg, addr, ClientHandler)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let username = config.username.clone().unwrap_or_else(|| "root".to_string());
+    authenticate(&mut handle, &username, &config, &app, &tab_id, &kbd_state.0)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let channel = handle.channel_open_session().await.map_err(|e| e.to_string())?;
+    channel.request_subsystem(true, "sftp").await.map_err(|e| e.to_string())?;
+    let sftp = SftpSession::new(channel.into_stream()).await.map_err(|e| e.to_string())?;
+
+    sftp_state.0.lock().await.insert(
+        tab_id,
+        SftpConn { sftp: Arc::new(sftp), _handle: handle },
+    );
+
+    Ok("connected".to_string())
+}
+
+#[tauri::command]
+async fn sftp_home_dir(
+    tab_id: String,
+    sftp_state: State<'_, SftpState>,
+) -> Result<String, String> {
+    let sftp = get_sftp(&sftp_state, &tab_id).await?;
+    sftp.canonicalize(".").await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn sftp_list_dir(
+    tab_id: String,
+    path: String,
+    sftp_state: State<'_, SftpState>,
+) -> Result<Vec<FileEntry>, String> {
+    let sftp = get_sftp(&sftp_state, &tab_id).await?;
+    let read_dir = sftp.read_dir(&path).await.map_err(|e| e.to_string())?;
+
+    let mut result: Vec<FileEntry> = read_dir
+        .map(|entry| {
+            let meta = entry.metadata();
+            FileEntry {
+                name: entry.file_name(),
+                path: entry.path(),
+                is_dir: meta.is_dir(),
+                is_symlink: meta.is_symlink(),
+                size: meta.size.unwrap_or(0),
+                modified: meta.mtime.map(|t| t as u64),
+                permissions: meta.permissions,
+            }
+        })
+        .collect();
+
+    result.sort_by(|a, b| match b.is_dir.cmp(&a.is_dir) {
+        std::cmp::Ordering::Equal => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+        other => other,
+    });
+
+    Ok(result)
+}
+
+#[tauri::command]
+async fn sftp_download(
+    app: AppHandle,
+    tab_id: String,
+    remote_path: String,
+    local_path: String,
+    sftp_state: State<'_, SftpState>,
+) -> Result<(), String> {
+    let sftp = get_sftp(&sftp_state, &tab_id).await?;
+
+    let meta = sftp.metadata(&remote_path).await.map_err(|e| e.to_string())?;
+    let total_size = meta.size.unwrap_or(0);
+    let mut remote_file = sftp.open(&remote_path).await.map_err(|e| e.to_string())?;
+
+    let mut local_file =
+        tokio::fs::File::create(&local_path).await.map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; 65536];
+    let mut transferred = 0u64;
+    let file_name = std::path::Path::new(&remote_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    loop {
+        let n = remote_file.read(&mut buf).await.map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        local_file.write_all(&buf[..n]).await.map_err(|e| e.to_string())?;
+        transferred += n as u64;
+        let _ = app.emit(
+            &format!("sftp_progress_{}", tab_id),
+            serde_json::json!({
+                "transferred": transferred,
+                "total": total_size,
+                "name": file_name,
+                "direction": "download"
+            }),
+        );
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+async fn sftp_upload(
+    app: AppHandle,
+    tab_id: String,
+    local_path: String,
+    remote_path: String,
+    sftp_state: State<'_, SftpState>,
+) -> Result<(), String> {
+    let sftp = get_sftp(&sftp_state, &tab_id).await?;
+
+    let local_meta = tokio::fs::metadata(&local_path).await.map_err(|e| e.to_string())?;
+    let total_size = local_meta.len();
+    let file_name = std::path::Path::new(&local_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    let mut local_file = tokio::fs::File::open(&local_path).await.map_err(|e| e.to_string())?;
+    let mut remote_file = sftp.create(&remote_path).await.map_err(|e| e.to_string())?;
+
+    let mut buf = vec![0u8; 65536];
+    let mut transferred = 0u64;
+
+    loop {
+        let n = local_file.read(&mut buf).await.map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        remote_file.write_all(&buf[..n]).await.map_err(|e| e.to_string())?;
+        transferred += n as u64;
+        let _ = app.emit(
+            &format!("sftp_progress_{}", tab_id),
+            serde_json::json!({
+                "transferred": transferred,
+                "total": total_size,
+                "name": file_name,
+                "direction": "upload"
+            }),
+        );
+    }
+    remote_file.shutdown().await.map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+#[tauri::command]
+async fn sftp_delete(
+    tab_id: String,
+    path: String,
+    is_dir: bool,
+    sftp_state: State<'_, SftpState>,
+) -> Result<(), String> {
+    let sftp = get_sftp(&sftp_state, &tab_id).await?;
+    if is_dir {
+        sftp.remove_dir(&path).await.map_err(|e| e.to_string())
+    } else {
+        sftp.remove_file(&path).await.map_err(|e| e.to_string())
+    }
+}
+
+#[tauri::command]
+async fn sftp_rename(
+    tab_id: String,
+    from_path: String,
+    to_path: String,
+    sftp_state: State<'_, SftpState>,
+) -> Result<(), String> {
+    let sftp = get_sftp(&sftp_state, &tab_id).await?;
+    sftp.rename(&from_path, &to_path).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn sftp_mkdir(
+    tab_id: String,
+    path: String,
+    sftp_state: State<'_, SftpState>,
+) -> Result<(), String> {
+    let sftp = get_sftp(&sftp_state, &tab_id).await?;
+    sftp.create_dir(&path).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn sftp_disconnect(
+    tab_id: String,
+    sftp_state: State<'_, SftpState>,
+) -> Result<(), String> {
+    sftp_state.0.lock().await.remove(&tab_id);
+    Ok(())
+}
+
+// ─── Local filesystem Commands ────────────────────────────────────────────────
+
+#[tauri::command]
+async fn local_list_dir(path: String) -> Result<Vec<FileEntry>, String> {
+    let dir_path = std::path::Path::new(&path);
+    let mut entries = vec![];
+
+    if let Some(parent) = dir_path.parent() {
+        if parent != dir_path {
+            entries.push(FileEntry {
+                name: "..".to_string(),
+                path: parent.to_string_lossy().to_string(),
+                is_dir: true,
+                is_symlink: false,
+                size: 0,
+                modified: None,
+                permissions: None,
+            });
+        }
+    }
+
+    let read_dir = std::fs::read_dir(dir_path).map_err(|e| e.to_string())?;
+    for item in read_dir {
+        let item = item.map_err(|e| e.to_string())?;
+        let meta = item.metadata().map_err(|e| e.to_string())?;
+        let modified = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs());
+        entries.push(FileEntry {
+            name: item.file_name().to_string_lossy().to_string(),
+            path: item.path().to_string_lossy().to_string(),
+            is_dir: meta.is_dir(),
+            is_symlink: meta.file_type().is_symlink(),
+            size: meta.len(),
+            modified,
+            permissions: None,
+        });
+    }
+
+    entries.sort_by(|a, b| {
+        if a.name == ".." {
+            return std::cmp::Ordering::Less;
+        }
+        if b.name == ".." {
+            return std::cmp::Ordering::Greater;
+        }
+        match b.is_dir.cmp(&a.is_dir) {
+            std::cmp::Ordering::Equal => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+            other => other,
+        }
+    });
+
+    Ok(entries)
+}
+
+#[tauri::command]
+fn local_home_dir() -> Result<String, String> {
+    #[cfg(windows)]
+    let home = std::env::var("USERPROFILE");
+    #[cfg(not(windows))]
+    let home = std::env::var("HOME");
+    home.map_err(|_| "Cannot determine home directory".to_string())
+}
+
+// ─── Session persistence ──────────────────────────────────────────────────────
+
+#[tauri::command]
+async fn sessions_load(app: AppHandle) -> Result<Option<serde_json::Value>, String> {
+    let path = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("sessions.json");
+    match std::fs::read_to_string(&path) {
+        Ok(s) => serde_json::from_str(&s).map_err(|e| e.to_string()),
+        Err(_) => Ok(None),
+    }
+}
+
+#[tauri::command]
+async fn sessions_save(app: AppHandle, data: serde_json::Value) -> Result<(), String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::write(
+        dir.join("sessions.json"),
+        serde_json::to_string_pretty(&data).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())
+}
+
+// ─── App entry point ──────────────────────────────────────────────────────────
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_os::init())
+        .plugin(tauri_plugin_shell::init())
+        .manage(SshState(Arc::new(Mutex::new(HashMap::new()))))
+        .manage(KbdState(Arc::new(Mutex::new(HashMap::new()))))
+        .manage(RdpState(Arc::new(Mutex::new(HashMap::new()))))
+        .manage(SftpState(Arc::new(Mutex::new(HashMap::new()))))
+        .invoke_handler(tauri::generate_handler![
+            ssh_connect,
+            ssh_send_input,
+            ssh_resize,
+            ssh_disconnect,
+            ssh_keyboard_response,
+            rdp_connect,
+            rdp_disconnect,
+            sessions_load,
+            sessions_save,
+            sftp_connect,
+            sftp_home_dir,
+            sftp_list_dir,
+            sftp_download,
+            sftp_upload,
+            sftp_delete,
+            sftp_rename,
+            sftp_mkdir,
+            sftp_disconnect,
+            local_list_dir,
+            local_home_dir,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

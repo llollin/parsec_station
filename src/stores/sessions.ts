@@ -55,11 +55,11 @@ export const useSessionsStore = defineStore('sessions', () => {
   // ── Persistence ────────────────────────────────────────────────────────
 
   async function loadFromFile() {
-    if (!window.parsec?.sessions) return
+    if (!('__TAURI_INTERNALS__' in window)) return
     try {
-      const saved = await window.parsec.sessions.load()
+      const { invoke } = await import('@tauri-apps/api/core')
+      const saved = await invoke<SessionGroup[] | null>('sessions_load')
       if (saved && Array.isArray(saved)) {
-        // Reset all statuses — connections don't persist across app restarts
         saved.forEach(g => g.sessions.forEach(s => { s.status = 'idle' }))
         groups.value = saved
       }
@@ -73,15 +73,15 @@ export const useSessionsStore = defineStore('sessions', () => {
   let saveTimer: ReturnType<typeof setTimeout> | null = null
 
   function scheduleSave() {
-    if (!isLoaded.value) return
+    if (!isLoaded.value || !('__TAURI_INTERNALS__' in window)) return
     if (saveTimer) clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => {
-      // Strip transient status before saving
+    saveTimer = setTimeout(async () => {
       const snapshot = groups.value.map(g => ({
         ...g,
         sessions: g.sessions.map(s => ({ ...s, status: 'idle' as const })),
       }))
-      window.parsec?.sessions.save(snapshot).catch(console.warn)
+      const { invoke } = await import('@tauri-apps/api/core')
+      invoke('sessions_save', { data: snapshot }).catch(console.warn)
     }, 500)
   }
 

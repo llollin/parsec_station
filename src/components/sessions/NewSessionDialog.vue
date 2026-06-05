@@ -163,15 +163,18 @@ function selectType(type: SessionType) {
 const canSubmit = computed(() => form.value.name.trim() && form.value.host.trim())
 
 async function browseKeyFile() {
-  if (!window.parsec?.dialog) return
-  const filePath = await window.parsec.dialog.openFile({
+  if (!('__TAURI_INTERNALS__' in window)) return
+  const { open } = await import('@tauri-apps/plugin-dialog')
+  const filePath = await open({
     title: 'Select Private Key',
     filters: [
-      { name: 'Private Keys', extensions: ['pem', 'key', 'ppk', ''] },
+      { name: 'Private Keys', extensions: ['pem', 'key', 'ppk'] },
       { name: 'All Files',    extensions: ['*'] },
     ],
+    multiple: false,
+    directory: false,
   })
-  if (filePath) form.value.keyPath = filePath
+  if (filePath) form.value.keyPath = filePath as string
 }
 
 function saveAndClose() {

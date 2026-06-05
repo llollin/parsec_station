@@ -37,15 +37,27 @@
           <div class="qc-row">
             <div class="qc-field qc-field--host">
               <label class="qc-label">Host / IP</label>
-              <input v-model="qcHost" class="qc-input" placeholder="192.168.1.1 or hostname" />
+              <input v-model="qcHost" class="qc-input" placeholder="192.168.1.1 or hostname" @keydown.enter="doQuickConnect" />
             </div>
             <div class="qc-field qc-field--port">
               <label class="qc-label">Port</label>
               <input v-model.number="qcPort" class="qc-input" type="number" :placeholder="String(SESSION_DEFAULTS[qcType])" />
             </div>
+          </div>
+          <div class="qc-row">
             <div class="qc-field qc-field--user">
               <label class="qc-label">Username</label>
               <input v-model="qcUser" class="qc-input" placeholder="root" />
+            </div>
+            <div class="qc-field qc-field--pass">
+              <label class="qc-label">Password</label>
+              <input
+                v-model="qcPassword"
+                class="qc-input"
+                type="password"
+                placeholder="leave empty to enter later"
+                @keydown.enter="doQuickConnect"
+              />
             </div>
           </div>
           <button class="qc-connect-btn" :disabled="!qcHost" @click="doQuickConnect">
@@ -135,10 +147,11 @@ import { useTabsStore } from '@/stores/tabs'
 const sessions = useSessionsStore()
 const tabs = useTabsStore()
 
-const qcType = ref<SessionType>('ssh')
-const qcHost = ref('')
-const qcPort = ref(22)
-const qcUser = ref('')
+const qcType     = ref<SessionType>('ssh')
+const qcHost     = ref('')
+const qcPort     = ref(22)
+const qcUser     = ref('')
+const qcPassword = ref('')
 
 const qcTypes = [
   { type: 'ssh' as SessionType,    label: 'SSH' },
@@ -166,7 +179,9 @@ function doQuickConnect() {
     type:     qcType.value,
     host:     qcHost.value,
     port:     qcPort.value || SESSION_DEFAULTS[qcType.value],
-    username: qcUser.value || undefined,
+    username: qcUser.value     || undefined,
+    password: qcPassword.value || undefined,
+    authMode: qcPassword.value ? 'password' : undefined,
   })
 }
 
@@ -290,7 +305,8 @@ const shortcuts = [
 }
 .qc-field--host  { flex: 3; }
 .qc-field--port  { flex: 1; }
-.qc-field--user  { flex: 2; }
+.qc-field--user  { flex: 1; }
+.qc-field--pass  { flex: 2; }
 
 .qc-label { font-size: 11px; color: var(--text-muted); font-weight: 500; }
 

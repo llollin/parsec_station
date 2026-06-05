@@ -24,9 +24,9 @@
       </button>
       <div class="titlebar__sep" />
       <div class="titlebar__controls">
-        <button class="wc wc--min" title="Minimize"><MinusIcon :size="10"/></button>
-        <button class="wc wc--max" title="Maximize"><SquareIcon :size="10"/></button>
-        <button class="wc wc--close" title="Close"><XIcon :size="10"/></button>
+        <button class="wc wc--min" title="Minimize" @click="winMinimize"><MinusIcon :size="10"/></button>
+        <button class="wc wc--max" title="Maximize" @click="winMaximize"><SquareIcon :size="10"/></button>
+        <button class="wc wc--close" title="Close" @click="winClose"><XIcon :size="10"/></button>
       </div>
     </div>
   </header>
@@ -35,8 +35,27 @@
 <script setup lang="ts">
 import { ZapIcon, MinusIcon, SquareIcon, XIcon } from 'lucide-vue-next'
 import { useUiStore } from '@/stores/ui'
+
 const ui = useUiStore()
 const menu = ['File', 'View', 'Session', 'Tools', 'Help']
+
+const isTauri = '__TAURI_INTERNALS__' in window
+
+async function winMinimize() {
+  if (!isTauri) return
+  const { getCurrentWindow } = await import('@tauri-apps/api/window')
+  await getCurrentWindow().minimize()
+}
+async function winMaximize() {
+  if (!isTauri) return
+  const { getCurrentWindow } = await import('@tauri-apps/api/window')
+  await getCurrentWindow().toggleMaximize()
+}
+async function winClose() {
+  if (!isTauri) return
+  const { getCurrentWindow } = await import('@tauri-apps/api/window')
+  await getCurrentWindow().close()
+}
 </script>
 
 <style scoped>

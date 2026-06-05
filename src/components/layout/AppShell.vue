@@ -8,12 +8,23 @@
         <TabBar />
         <div class="content-area">
           <WelcomeScreen v-if="tabs.tabs.length === 0" />
-          <TerminalView
-            v-for="tab in tabs.tabs"
-            :key="tab.id"
-            :tab="tab"
-            v-show="tab.isActive"
-          />
+          <template v-for="tab in tabs.tabs" :key="tab.id">
+            <RdpView
+              v-if="tab.type === 'rdp'"
+              v-show="tab.isActive"
+              :tab="tab"
+            />
+            <SftpView
+              v-else-if="tab.type === 'sftp'"
+              v-show="tab.isActive"
+              :tab="tab"
+            />
+            <TerminalView
+              v-else
+              v-show="tab.isActive"
+              :tab="tab"
+            />
+          </template>
         </div>
       </main>
     </div>
@@ -29,6 +40,8 @@ import TabBar from './TabBar.vue'
 import StatusBar from './StatusBar.vue'
 import WelcomeScreen from '@/components/welcome/WelcomeScreen.vue'
 import TerminalView from '@/components/terminal/TerminalView.vue'
+import RdpView from '@/components/rdp/RdpView.vue'
+import SftpView from '@/components/sftp/SftpView.vue'
 import { useUiStore } from '@/stores/ui'
 import { useTabsStore } from '@/stores/tabs'
 

@@ -1,1 +1,67 @@
-node_modules
+# Node.js
+node_modules/
+dist/
+build/
+
+# Rust / Tauri
+src-tauri/target/
+*.log
+*.tmp
+*.cache
+*.pnpm-lock.yaml
+*.npx
+yarn.lock
+npm-shrinkwrap.json
+
+# TypeScript
+*.tsbuildinfo
+*.d.ts
+*.d.ts.map
+
+# Vite
+node_modules/.vite/
+dist/
+.dvte/
+
+# macOS / Linux (Build artifacts)
+.DS_Store
+Thumbs.db
+.env.local
+.env.development.local
+.env.production.local
+
+# Windows
+*.swp
+*.swo
+*.bak
+*.old
+
+# VS Code
+.vscode/extensions-cache.json
+*.vscode-tasks.json
+*.vscode-launch.json
+*.vscode-settings.json
+*.vscode-code-lens.json
+*.vscode-extension.json
+.idea/
+.vscode/
+
+# JetBrains
+.idea/
+.idea/workspace.xml
+.idea/libraries/
+*.iml
+*.ipr
+*.iws
+*.pydevproject
+*.classpath
+*.project
+build/debug/debug.config.xml
+build/release/release.config.xml
+
+# IDE-specific (VS Code)
+*.vscode/
+*.vscode-tasks.json
+*.vscode-launch.json
+*.vscode-settings.json
+*.vscode-code-lens.json
