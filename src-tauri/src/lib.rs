@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io::Read;
 use std::sync::Arc;
 
 use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
@@ -6,6 +7,7 @@ use russh::keys::{load_secret_key, PrivateKeyWithHashAlg};
 use russh::ChannelMsg;
 use russh_sftp::client::SftpSession;
 use serde::{Deserialize, Serialize};
+use suppaftp::FtpStream;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot, Mutex};
@@ -16,6 +18,7 @@ pub struct SshState(pub Arc<Mutex<HashMap<String, SshConn>>>);
 pub struct KbdState(pub Arc<Mutex<HashMap<String, oneshot::Sender<Vec<String>>>>>);
 pub struct RdpState(pub Arc<Mutex<HashMap<String, RdpProc>>>);
 pub struct SftpState(pub Arc<Mutex<HashMap<String, SftpConn>>>);
+pub struct FtpState(pub Arc<Mutex<HashMap<String, FtpConn>>>);
 
 struct SshConn {
     cmd_tx: mpsc::Sender<SshCmd>,
@@ -34,6 +37,10 @@ struct RdpProc {
 struct SftpConn {
     sftp: Arc<SftpSession>,
     _handle: Handle<ClientHandler>,
+}
+
+struct FtpConn {
+    inner: FtpStream,
 }
 
 // ─── Serializable config types ────────────────────────────────────────────────
@@ -60,6 +67,15 @@ pub struct RdpConfig {
     password: Option<String>,
     width: Option<u32>,
     height: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct FtpConfig {
+    host:     String,
+    port:     u16,
+    username: Option<String>,
+    password: Option<String>,
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -778,6 +794,359 @@ fn local_home_dir() -> Result<String, String> {
     home.map_err(|_| "Cannot determine home directory".to_string())
 }
 
+// ─── FTP helpers ──────────────────────────────────────────────────────────────
+
+fn parse_ftp_entry(line: &str, parent_path: &str) -> Option<FileEntry> {
+    let line = line.trim();
+    if line.is_empty() { return None; }
+
+    let mut tokens = line.split_whitespace();
+    let perms = tokens.next()?;
+
+    // Accept Unix-style modes (d/-/l/b/c/p/s); skip "total N" and unknown lines
+    if !perms.starts_with(|c: char| matches!(c, 'd' | '-' | 'l' | 'b' | 'c' | 'p' | 's')) {
+        return None;
+    }
+
+    // skip: links, user, group
+    tokens.next()?; tokens.next()?; tokens.next()?;
+    let size_str = tokens.next()?;
+    // skip: month, day, time-or-year
+    tokens.next()?; tokens.next()?; tokens.next()?;
+
+    let remaining: Vec<&str> = tokens.collect();
+    if remaining.is_empty() { return None; }
+    let raw_name = remaining.join(" ");
+    if raw_name == "." || raw_name == ".." { return None; }
+
+    let is_dir     = perms.starts_with('d');
+    let is_symlink = perms.starts_with('l');
+    let size       = size_str.parse::<u64>().unwrap_or(0);
+
+    // Strip "-> target" from symlink names
+    let name = if is_symlink {
+        raw_name.splitn(2, " -> ").next().unwrap_or(&raw_name).to_string()
+    } else {
+        raw_name
+    };
+
+    let base = parent_path.trim_end_matches('/');
+    let path = format!("{}/{}", base, name);
+
+    Some(FileEntry { name, path, is_dir, is_symlink, size, modified: None, permissions: None })
+}
+
+async fn take_ftp(ftp_state: &State<'_, FtpState>, tab_id: &str) -> Result<FtpConn, String> {
+    ftp_state
+        .0
+        .lock()
+        .await
+        .remove(tab_id)
+        .ok_or_else(|| "FTP session not found".to_string())
+}
+
+// ─── FTP Commands ─────────────────────────────────────────────────────────────
+
+#[tauri::command]
+async fn ftp_connect(
+    tab_id: String,
+    config: FtpConfig,
+    ftp_state: State<'_, FtpState>,
+) -> Result<String, String> {
+    // Disconnect previous connection for this tab if any
+    if let Some(old) = ftp_state.0.lock().await.remove(&tab_id) {
+        tokio::task::spawn_blocking(move || {
+            let FtpConn { mut inner } = old;
+            let _ = inner.quit();
+        });
+    }
+
+    let addr = format!("{}:{}", config.host, config.port);
+
+    let (username, password) = match config.username.as_deref() {
+        None | Some("") | Some("anonymous") => {
+            ("anonymous".to_string(), "parsec@example.com".to_string())
+        }
+        Some(u) => (u.to_string(), config.password.clone().unwrap_or_default()),
+    };
+
+    let conn = tokio::task::spawn_blocking(move || -> Result<FtpConn, String> {
+        let mut ftp = FtpStream::connect(&addr).map_err(|e| e.to_string())?;
+        ftp.login(&username, &password).map_err(|e| e.to_string())?;
+        Ok(FtpConn { inner: ftp })
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    ftp_state.0.lock().await.insert(tab_id, conn);
+    Ok("connected".to_string())
+}
+
+#[tauri::command]
+async fn ftp_disconnect(tab_id: String, ftp_state: State<'_, FtpState>) -> Result<(), String> {
+    if let Some(conn) = ftp_state.0.lock().await.remove(&tab_id) {
+        tokio::task::spawn_blocking(move || {
+            let FtpConn { mut inner } = conn;
+            let _ = inner.quit();
+        });
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn ftp_home_dir(
+    tab_id: String,
+    ftp_state: State<'_, FtpState>,
+) -> Result<String, String> {
+    let conn = take_ftp(&ftp_state, &tab_id).await?;
+
+    let (result, conn) = tokio::task::spawn_blocking(move || {
+        let FtpConn { mut inner } = conn;
+        let r = inner.pwd().map_err(|e| e.to_string())
+            .map(|p| p.trim_matches('"').to_string());
+        (r, FtpConn { inner })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    ftp_state.0.lock().await.insert(tab_id, conn);
+    result
+}
+
+#[tauri::command]
+async fn ftp_list_dir(
+    tab_id: String,
+    path: String,
+    ftp_state: State<'_, FtpState>,
+) -> Result<Vec<FileEntry>, String> {
+    let conn = take_ftp(&ftp_state, &tab_id).await?;
+
+    let (result, conn) = tokio::task::spawn_blocking(move || {
+        let FtpConn { mut inner } = conn;
+        let r: Result<Vec<FileEntry>, String> = (|| {
+            let lines = inner.list(Some(&path)).map_err(|e| e.to_string())?;
+            let mut entries: Vec<FileEntry> =
+                lines.iter().filter_map(|l| parse_ftp_entry(l, &path)).collect();
+
+            // Add ".." unless we're at root
+            let trimmed = path.trim_end_matches('/');
+            if !trimmed.is_empty() {
+                let parent = trimmed.rfind('/').map(|i| {
+                    let p = &trimmed[..i];
+                    if p.is_empty() { "/" } else { p }
+                }).unwrap_or("/");
+                entries.insert(0, FileEntry {
+                    name: "..".to_string(),
+                    path: parent.to_string(),
+                    is_dir: true,
+                    is_symlink: false,
+                    size: 0,
+                    modified: None,
+                    permissions: None,
+                });
+            }
+
+            entries[1..].sort_by(|a, b| match b.is_dir.cmp(&a.is_dir) {
+                std::cmp::Ordering::Equal => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+                other => other,
+            });
+            Ok(entries)
+        })();
+        (r, FtpConn { inner })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    ftp_state.0.lock().await.insert(tab_id, conn);
+    result
+}
+
+#[tauri::command]
+async fn ftp_download(
+    app: AppHandle,
+    tab_id: String,
+    remote_path: String,
+    local_path: String,
+    ftp_state: State<'_, FtpState>,
+) -> Result<(), String> {
+    let conn = take_ftp(&ftp_state, &tab_id).await?;
+    let file_name = std::path::Path::new(&remote_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let tab_id_ev = tab_id.clone();
+
+    let (result, conn) = tokio::task::spawn_blocking(move || {
+        let FtpConn { mut inner } = conn;
+        let r: Result<(), String> = (|| {
+            let total_size = inner.size(&remote_path).map(|s| s as u64).unwrap_or(0);
+            let mut stream = inner.retr_as_stream(&remote_path).map_err(|e| e.to_string())?;
+            let mut local_file =
+                std::fs::File::create(&local_path).map_err(|e| e.to_string())?;
+            let mut buf = [0u8; 65536];
+            let mut transferred = 0u64;
+            loop {
+                let n = stream.read(&mut buf).map_err(|e| e.to_string())?;
+                if n == 0 { break; }
+                std::io::Write::write_all(&mut local_file, &buf[..n])
+                    .map_err(|e| e.to_string())?;
+                transferred += n as u64;
+                let _ = app.emit(
+                    &format!("ftp_progress_{}", tab_id_ev),
+                    serde_json::json!({
+                        "transferred": transferred,
+                        "total": total_size,
+                        "name": file_name,
+                        "direction": "download",
+                    }),
+                );
+            }
+            inner.finalize_retr_stream(stream).map_err(|e| e.to_string())?;
+            Ok(())
+        })();
+        (r, FtpConn { inner })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    ftp_state.0.lock().await.insert(tab_id, conn);
+    result
+}
+
+#[tauri::command]
+async fn ftp_upload(
+    app: AppHandle,
+    tab_id: String,
+    local_path: String,
+    remote_path: String,
+    ftp_state: State<'_, FtpState>,
+) -> Result<(), String> {
+    let conn = take_ftp(&ftp_state, &tab_id).await?;
+    let file_name = std::path::Path::new(&local_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let tab_id_ev = tab_id.clone();
+
+    let (result, conn) = tokio::task::spawn_blocking(move || {
+        let FtpConn { mut inner } = conn;
+        let r: Result<(), String> = (|| {
+            let meta =
+                std::fs::metadata(&local_path).map_err(|e| e.to_string())?;
+            let total_size = meta.len();
+            let file =
+                std::fs::File::open(&local_path).map_err(|e| e.to_string())?;
+
+            struct ProgressReader {
+                inner: std::fs::File,
+                transferred: u64,
+                total: u64,
+                app: AppHandle,
+                tab_id: String,
+                name: String,
+            }
+            impl Read for ProgressReader {
+                fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                    let n = self.inner.read(buf)?;
+                    self.transferred += n as u64;
+                    let _ = self.app.emit(
+                        &format!("ftp_progress_{}", self.tab_id),
+                        serde_json::json!({
+                            "transferred": self.transferred,
+                            "total": self.total,
+                            "name": self.name,
+                            "direction": "upload",
+                        }),
+                    );
+                    Ok(n)
+                }
+            }
+
+            let mut reader = ProgressReader {
+                inner: file,
+                transferred: 0,
+                total: total_size,
+                app,
+                tab_id: tab_id_ev,
+                name: file_name,
+            };
+            inner.put_file(&remote_path, &mut reader).map(|_| ()).map_err(|e| e.to_string())
+        })();
+        (r, FtpConn { inner })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    ftp_state.0.lock().await.insert(tab_id, conn);
+    result
+}
+
+#[tauri::command]
+async fn ftp_delete(
+    tab_id: String,
+    path: String,
+    is_dir: bool,
+    ftp_state: State<'_, FtpState>,
+) -> Result<(), String> {
+    let conn = take_ftp(&ftp_state, &tab_id).await?;
+
+    let (result, conn) = tokio::task::spawn_blocking(move || {
+        let FtpConn { mut inner } = conn;
+        let r = if is_dir {
+            inner.rmdir(&path).map_err(|e| e.to_string())
+        } else {
+            inner.rm(&path).map_err(|e| e.to_string())
+        };
+        (r, FtpConn { inner })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    ftp_state.0.lock().await.insert(tab_id, conn);
+    result
+}
+
+#[tauri::command]
+async fn ftp_rename(
+    tab_id: String,
+    from_path: String,
+    to_path: String,
+    ftp_state: State<'_, FtpState>,
+) -> Result<(), String> {
+    let conn = take_ftp(&ftp_state, &tab_id).await?;
+
+    let (result, conn) = tokio::task::spawn_blocking(move || {
+        let FtpConn { mut inner } = conn;
+        let r = inner.rename(&from_path, &to_path).map_err(|e| e.to_string());
+        (r, FtpConn { inner })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    ftp_state.0.lock().await.insert(tab_id, conn);
+    result
+}
+
+#[tauri::command]
+async fn ftp_mkdir(
+    tab_id: String,
+    path: String,
+    ftp_state: State<'_, FtpState>,
+) -> Result<(), String> {
+    let conn = take_ftp(&ftp_state, &tab_id).await?;
+
+    let (result, conn) = tokio::task::spawn_blocking(move || {
+        let FtpConn { mut inner } = conn;
+        let r = inner.mkdir(&path).map(|_| ()).map_err(|e| e.to_string());
+        (r, FtpConn { inner })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    ftp_state.0.lock().await.insert(tab_id, conn);
+    result
+}
+
 // ─── Session persistence ──────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -815,6 +1184,7 @@ pub fn run() {
         .manage(KbdState(Arc::new(Mutex::new(HashMap::new()))))
         .manage(RdpState(Arc::new(Mutex::new(HashMap::new()))))
         .manage(SftpState(Arc::new(Mutex::new(HashMap::new()))))
+        .manage(FtpState(Arc::new(Mutex::new(HashMap::new()))))
         .invoke_handler(tauri::generate_handler![
             ssh_connect,
             ssh_send_input,
@@ -836,6 +1206,15 @@ pub fn run() {
             sftp_disconnect,
             local_list_dir,
             local_home_dir,
+            ftp_connect,
+            ftp_disconnect,
+            ftp_home_dir,
+            ftp_list_dir,
+            ftp_download,
+            ftp_upload,
+            ftp_delete,
+            ftp_rename,
+            ftp_mkdir,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

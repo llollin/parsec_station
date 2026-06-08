@@ -19,6 +19,11 @@
               v-show="tab.isActive"
               :tab="tab"
             />
+            <FtpView
+              v-else-if="tab.type === 'ftp'"
+              v-show="tab.isActive"
+              :tab="tab"
+            />
             <TerminalView
               v-else
               v-show="tab.isActive"
@@ -42,6 +47,7 @@ import WelcomeScreen from '@/components/welcome/WelcomeScreen.vue'
 import TerminalView from '@/components/terminal/TerminalView.vue'
 import RdpView from '@/components/rdp/RdpView.vue'
 import SftpView from '@/components/sftp/SftpView.vue'
+import FtpView from '@/components/ftp/FtpView.vue'
 import { useUiStore } from '@/stores/ui'
 import { useTabsStore } from '@/stores/tabs'
 

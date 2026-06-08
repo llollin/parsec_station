@@ -88,6 +88,19 @@
               </div>
             </template>
 
+            <template v-if="form.type === 'ftp'">
+              <div class="field field--span2">
+                <label class="anon-label">
+                  <input type="checkbox" v-model="ftpAnonymous" class="anon-checkbox" @change="onAnonChange" />
+                  Anonymous login
+                </label>
+              </div>
+              <div v-if="!ftpAnonymous" class="field field--span2">
+                <label class="field__label">Password</label>
+                <input v-model="form.password" class="field__input" type="password" placeholder="••••••••" />
+              </div>
+            </template>
+
             <div class="field">
               <label class="field__label">Group</label>
               <select v-model="form.group" class="field__input">
@@ -120,7 +133,7 @@
 import { ref, computed } from 'vue'
 import {
   XIcon, PlusCircleIcon, ZapIcon,
-  TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon,
+  TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, GlobeIcon,
 } from 'lucide-vue-next'
 import type { SessionType } from '@/types'
 import { SESSION_DEFAULTS } from '@/types'
@@ -132,7 +145,8 @@ const ui = useUiStore()
 const sessions = useSessionsStore()
 const tabs = useTabsStore()
 
-const authMode = ref<'password' | 'key'>('password')
+const authMode    = ref<'password' | 'key'>('password')
+const ftpAnonymous = ref(true)
 
 const form = ref({
   name: '',
@@ -147,17 +161,31 @@ const form = ref({
 })
 
 const sessionTypes = [
-  { type: 'ssh' as SessionType,    label: 'SSH',    icon: TerminalIcon  },
-  { type: 'rdp' as SessionType,    label: 'RDP',    icon: MonitorIcon   },
-  { type: 'vnc' as SessionType,    label: 'VNC',    icon: MonitorIcon   },
-  { type: 'sftp' as SessionType,   label: 'SFTP',   icon: FolderOpenIcon},
-  { type: 'telnet' as SessionType, label: 'Telnet', icon: RadioIcon     },
-  { type: 'serial' as SessionType, label: 'Serial', icon: RadioIcon     },
+  { type: 'ssh' as SessionType,    label: 'SSH',    icon: TerminalIcon   },
+  { type: 'rdp' as SessionType,    label: 'RDP',    icon: MonitorIcon    },
+  { type: 'vnc' as SessionType,    label: 'VNC',    icon: MonitorIcon    },
+  { type: 'sftp' as SessionType,   label: 'SFTP',   icon: FolderOpenIcon },
+  { type: 'ftp' as SessionType,    label: 'FTP',    icon: GlobeIcon      },
+  { type: 'telnet' as SessionType, label: 'Telnet', icon: RadioIcon      },
+  { type: 'serial' as SessionType, label: 'Serial', icon: RadioIcon      },
 ]
 
 function selectType(type: SessionType) {
   form.value.type = type
   form.value.port = SESSION_DEFAULTS[type]
+  if (type === 'ftp' && ftpAnonymous.value) {
+    form.value.username = 'anonymous'
+    form.value.password = ''
+  }
+}
+
+function onAnonChange() {
+  if (ftpAnonymous.value) {
+    form.value.username = 'anonymous'
+    form.value.password = ''
+  } else {
+    form.value.username = ''
+  }
 }
 
 const canSubmit = computed(() => form.value.name.trim() && form.value.host.trim())
@@ -290,7 +318,7 @@ function saveAndConnect() {
 /* Type grid */
 .type-grid {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(7, 1fr);
   gap: 6px;
 }
 
@@ -324,6 +352,7 @@ function saveAndConnect() {
 .icon--rdp    { background: var(--type-rdp-bg);  color: var(--type-rdp-text); }
 .icon--vnc    { background: var(--type-vnc-bg);  color: var(--type-vnc-text); }
 .icon--sftp   { background: var(--type-sftp-bg); color: var(--type-sftp-text); }
+.icon--ftp    { background: var(--type-ftp-bg);  color: var(--type-ftp-text); }
 .icon--telnet { background: var(--type-tel-bg);  color: var(--type-tel-text); }
 .icon--serial { background: var(--type-ser-bg);  color: var(--type-ser-text); }
 
@@ -352,6 +381,23 @@ function saveAndConnect() {
   height: 32px;
   padding: 0 10px;
   width: 100%;
+}
+
+/* Anonymous checkbox */
+.anon-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-primary);
+  cursor: pointer;
+  user-select: none;
+}
+.anon-checkbox {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent-blue);
+  cursor: pointer;
 }
 
 /* Auth tabs */

@@ -21,14 +21,14 @@
       <SessionTree v-if="ui.activePanel === 'sessions'" />
 
       <div v-else-if="ui.activePanel === 'sftp'" class="sftp-panel">
-        <div v-if="sftpTabs.length === 0" class="sidebar__placeholder">
+        <div v-if="fileManagerTabs.length === 0" class="sidebar__placeholder">
           <FolderOpenIcon :size="32" />
-          <p>Open a SFTP session<br />to browse files</p>
+          <p>Open a SFTP or FTP session<br />to browse files</p>
         </div>
         <template v-else>
           <div class="sftp-panel__label">Open connections</div>
           <button
-            v-for="t in sftpTabs"
+            v-for="t in fileManagerTabs"
             :key="t.id"
             class="sftp-session-item"
             :class="{ 'sftp-session-item--active': t.isActive }"
@@ -36,6 +36,7 @@
           >
             <span class="sftp-session-item__dot" :class="`dot--${t.status}`" />
             <span class="sftp-session-item__name">{{ t.title }}</span>
+            <span class="sftp-session-item__badge" :class="`badge--${t.type}`">{{ t.type.toUpperCase() }}</span>
             <span class="sftp-session-item__host">{{ t.host }}</span>
           </button>
         </template>
@@ -69,7 +70,7 @@ import { useTabsStore } from '@/stores/tabs'
 const ui = useUiStore()
 const tabs = useTabsStore()
 
-const sftpTabs = computed(() => tabs.tabs.filter(t => t.type === 'sftp'))
+const fileManagerTabs = computed(() => tabs.tabs.filter(t => t.type === 'sftp' || t.type === 'ftp'))
 
 const panelTitle = computed(() => ({
   sessions: 'Sessions',
@@ -208,6 +209,17 @@ const panelTitle = computed(() => ({
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.sftp-session-item__badge {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: var(--r-xs);
+  letter-spacing: .04em;
+  flex-shrink: 0;
+}
+.badge--sftp { background: var(--type-sftp-bg); color: var(--type-sftp-text); }
+.badge--ftp  { background: var(--type-ftp-bg);  color: var(--type-ftp-text); }
 
 .sftp-session-item__host {
   font-size: 10px;

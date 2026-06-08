@@ -1,0 +1,854 @@
+<template>
+  <div
+    class="ftp-view"
+    @keydown="onGlobalKeyDown"
+    tabindex="-1"
+  >
+    <!-- Toolbar -->
+    <div class="ftp-toolbar">
+      <div class="ftp-toolbar__left">
+        <span class="ftp-dot" :class="`dot--${tab.status}`" />
+        <span class="ftp-toolbar__title">{{ tab.title }}</span>
+        <span class="ftp-toolbar__host mono">
+          {{ isAnonymous ? 'anonymous@' : (tab.username ? tab.username + '@' : '') }}{{ tab.host }}:{{ tab.port }}
+        </span>
+        <span v-if="isAnonymous" class="ftp-anon-badge">Anonymous</span>
+      </div>
+      <div class="ftp-toolbar__right">
+        <button class="ftp-tbtn" title="Reconnect" @click="reconnect" v-if="tab.status === 'error'">
+          <RefreshCwIcon :size="13" />
+        </button>
+        <button class="ftp-tbtn" title="Disconnect" @click="disconnect">
+          <UnplugIcon :size="13" />
+        </button>
+      </div>
+    </div>
+
+    <!-- Main content -->
+    <div class="ftp-body" ref="bodyEl">
+      <!-- Panels -->
+      <div class="ftp-panels" ref="panelsEl" v-show="tab.status === 'connected'">
+        <div class="ftp-panel-left" :style="{ width: leftWidth + 'px' }">
+          <FilePanel
+            ref="localPanelRef"
+            label="Local"
+            :path="localPath"
+            :entries="localEntries"
+            :loading="localLoading"
+            :active="activePanel === 'local'"
+            @navigate="navigateLocal"
+            @refresh="refreshLocal"
+            @mkdir="mkdirLocal"
+            @focus="activePanel = 'local'"
+          />
+        </div>
+
+        <div
+          class="ftp-splitter"
+          @mousedown.prevent="startResize"
+          title="Drag to resize"
+        />
+
+        <div class="ftp-panel-right">
+          <FilePanel
+            ref="remotePanelRef"
+            label="Remote (FTP)"
+            :path="remotePath"
+            :entries="remoteEntries"
+            :loading="remoteLoading"
+            :active="activePanel === 'remote'"
+            @navigate="navigateRemote"
+            @refresh="refreshRemote"
+            @mkdir="mkdirRemote"
+            @focus="activePanel = 'remote'"
+          />
+        </div>
+      </div>
+
+      <!-- Connecting overlay -->
+      <div v-if="tab.status === 'connecting'" class="ftp-overlay ftp-connecting">
+        <div class="ftp-spinner" />
+        <div>
+          <p class="ftp-overlay__title">
+            Connecting to <strong>{{ tab.host }}</strong>
+          </p>
+          <p class="ftp-overlay__sub">
+            {{ isAnonymous ? 'anonymous' : tab.username }} · FTP port {{ tab.port }}
+          </p>
+        </div>
+      </div>
+
+      <!-- Error overlay -->
+      <div v-if="tab.status === 'error'" class="ftp-overlay ftp-error">
+        <AlertCircleIcon :size="32" />
+        <p class="ftp-overlay__msg">{{ errorMsg || 'Connection failed' }}</p>
+        <button class="ftp-error__retry" @click="reconnect">
+          <RefreshCwIcon :size="13" /> Retry
+        </button>
+      </div>
+    </div>
+
+    <!-- Action bar -->
+    <div class="ftp-actions" v-if="tab.status === 'connected'">
+      <button class="ftp-action-btn ftp-action-btn--primary" @click="uploadSelected" :disabled="busy" title="Upload selected (F5)">
+        <UploadIcon :size="13" /> Upload ↑
+      </button>
+      <button class="ftp-action-btn ftp-action-btn--primary" @click="downloadSelected" :disabled="busy" title="Download selected (F5)">
+        <DownloadIcon :size="13" /> Download ↓
+      </button>
+      <div class="ftp-actions__sep" />
+      <button class="ftp-action-btn" @click="deleteSelected" :disabled="busy" title="Delete (Delete)">
+        <Trash2Icon :size="13" /> Delete
+      </button>
+      <button class="ftp-action-btn" @click="renameSelected" :disabled="busy" title="Rename (F2)">
+        <PencilIcon :size="13" /> Rename
+      </button>
+      <button class="ftp-action-btn" @click="mkdirActive" :disabled="busy" title="New folder (F7)">
+        <FolderPlusIcon :size="13" /> New Folder
+      </button>
+    </div>
+
+    <!-- Transfer progress -->
+    <div class="ftp-progress" v-if="transfer">
+      <span class="ftp-progress__name">
+        {{ transfer.direction === 'upload' ? '↑' : '↓' }} {{ transfer.name }}
+      </span>
+      <div class="ftp-progress__bar">
+        <div class="ftp-progress__fill" :style="{ width: transferPct + '%' }" />
+      </div>
+      <span class="ftp-progress__pct">{{ transferPct }}%</span>
+    </div>
+
+    <!-- Rename dialog -->
+    <div class="ftp-overlay ftp-rename-overlay" v-if="renameTarget" @keydown.stop @click.self="renameTarget = null">
+      <div class="rename-box">
+        <div class="rename-box__header">Rename</div>
+        <input
+          class="rename-input"
+          v-model="renameName"
+          ref="renameInputEl"
+          @keydown.enter="commitRename"
+          @keydown.escape="renameTarget = null"
+          spellcheck="false"
+        />
+        <div class="rename-box__footer">
+          <button class="cred-btn cred-btn--ghost" @click="renameTarget = null">Cancel</button>
+          <button class="cred-btn cred-btn--primary" @click="commitRename">Rename</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import {
+  UnplugIcon, RefreshCwIcon, AlertCircleIcon,
+  UploadIcon, DownloadIcon, Trash2Icon, PencilIcon, FolderPlusIcon,
+} from 'lucide-vue-next'
+import FilePanel from '@/components/sftp/FilePanel.vue'
+import type { FileEntry } from '@/components/sftp/FilePanel.vue'
+import type { Tab } from '@/types'
+import { useTabsStore } from '@/stores/tabs'
+import { useSessionsStore } from '@/stores/sessions'
+
+const props = defineProps<{ tab: Tab }>()
+const tabs     = useTabsStore()
+const sessions = useSessionsStore()
+
+const hasTauri = '__TAURI_INTERNALS__' in window
+
+const isAnonymous = computed(() =>
+  !props.tab.username || props.tab.username === 'anonymous'
+)
+
+// ── Refs ────────────────────────────────────────────────────────────────────
+
+const bodyEl         = ref<HTMLElement>()
+const panelsEl       = ref<HTMLElement>()
+const localPanelRef  = ref<InstanceType<typeof FilePanel>>()
+const remotePanelRef = ref<InstanceType<typeof FilePanel>>()
+const renameInputEl  = ref<HTMLInputElement>()
+
+// ── Connection state ────────────────────────────────────────────────────────
+
+const errorMsg = ref('')
+
+// ── Panel state ─────────────────────────────────────────────────────────────
+
+const activePanel   = ref<'local' | 'remote'>('local')
+const localPath     = ref('')
+const remotePath    = ref('')
+const localEntries  = ref<FileEntry[]>([])
+const remoteEntries = ref<FileEntry[]>([])
+const localLoading  = ref(false)
+const remoteLoading = ref(false)
+
+// ── Transfer state ───────────────────────────────────────────────────────────
+
+const busy = ref(false)
+const transfer = ref<{ name: string; transferred: number; total: number; direction: 'upload' | 'download' } | null>(null)
+const transferPct = computed(() => {
+  if (!transfer.value || !transfer.value.total) return 0
+  return Math.round((transfer.value.transferred / transfer.value.total) * 100)
+})
+
+let unlistenProgress: UnlistenFn | null = null
+
+// ── Rename state ────────────────────────────────────────────────────────────
+
+const renameTarget = ref<FileEntry | null>(null)
+const renameName   = ref('')
+
+// ── Splitter resize ──────────────────────────────────────────────────────────
+
+const leftWidth = ref(400)
+
+function startResize(e: MouseEvent) {
+  if (!panelsEl.value) return
+  const startX = e.clientX
+  const startW = leftWidth.value
+  const containerW = panelsEl.value.offsetWidth
+
+  const onMove = (ev: MouseEvent) => {
+    const newW = startW + ev.clientX - startX
+    leftWidth.value = Math.max(160, Math.min(containerW - 160 - 5, newW))
+  }
+  const onUp = () => {
+    document.removeEventListener('mousemove', onMove)
+    document.removeEventListener('mouseup', onUp)
+  }
+  document.addEventListener('mousemove', onMove)
+  document.addEventListener('mouseup', onUp)
+}
+
+// ── Connect / disconnect ─────────────────────────────────────────────────────
+
+async function connect() {
+  if (!hasTauri) {
+    tabs.setStatus(props.tab.id, 'connected')
+    localPath.value  = '/home/demo'
+    remotePath.value = '/pub'
+    localEntries.value  = mockEntries()
+    remoteEntries.value = mockEntries()
+    return
+  }
+
+  tabs.setStatus(props.tab.id, 'connecting')
+  errorMsg.value = ''
+
+  unlistenProgress = await listen<{ name: string; transferred: number; total: number; direction: 'upload' | 'download' }>(
+    `ftp_progress_${props.tab.id}`,
+    (e) => { transfer.value = e.payload },
+  )
+
+  try {
+    await invoke('ftp_connect', {
+      tabId: props.tab.id,
+      config: {
+        host:     props.tab.host,
+        port:     props.tab.port,
+        username: props.tab.username ?? '',
+        password: props.tab.password ?? '',
+      },
+    })
+
+    tabs.setStatus(props.tab.id, 'connected')
+    sessions.setSessionStatus(props.tab.sessionId, 'connected')
+
+    await nextTick()
+    if (panelsEl.value) {
+      leftWidth.value = Math.floor((panelsEl.value.offsetWidth - 5) / 2)
+    }
+
+    const remoteHome = await invoke<string>('ftp_home_dir', { tabId: props.tab.id })
+    remotePath.value = remoteHome || '/'
+
+    const localHome = await invoke<string>('local_home_dir')
+    localPath.value  = localHome
+
+    await Promise.all([refreshLocal(), refreshRemote()])
+  } catch (err) {
+    cleanupListeners()
+    tabs.setStatus(props.tab.id, 'error')
+    sessions.setSessionStatus(props.tab.sessionId, 'error')
+    errorMsg.value = typeof err === 'string' ? err : (err as Error).message ?? 'Connection failed'
+  }
+}
+
+async function reconnect() {
+  cleanupListeners()
+  await connect()
+}
+
+async function disconnect() {
+  cleanupListeners()
+  if (hasTauri) {
+    await invoke('ftp_disconnect', { tabId: props.tab.id }).catch(() => {})
+  }
+  sessions.setSessionStatus(props.tab.sessionId, 'idle')
+  tabs.close(props.tab.id)
+}
+
+function cleanupListeners() {
+  unlistenProgress?.(); unlistenProgress = null
+}
+
+// ── Directory navigation ─────────────────────────────────────────────────────
+
+async function navigateLocal(path: string) {
+  localPath.value = path
+  await refreshLocal()
+}
+
+async function navigateRemote(path: string) {
+  remotePath.value = path
+  await refreshRemote()
+}
+
+async function refreshLocal() {
+  localLoading.value = true
+  try {
+    if (hasTauri) {
+      localEntries.value = await invoke<FileEntry[]>('local_list_dir', { path: localPath.value })
+    } else {
+      localEntries.value = mockEntries()
+    }
+  } catch (e) {
+    console.error('local_list_dir failed:', e)
+  } finally {
+    localLoading.value = false
+  }
+}
+
+async function refreshRemote() {
+  remoteLoading.value = true
+  try {
+    if (hasTauri) {
+      remoteEntries.value = await invoke<FileEntry[]>('ftp_list_dir', {
+        tabId: props.tab.id,
+        path: remotePath.value,
+      })
+    } else {
+      remoteEntries.value = mockEntries()
+    }
+  } catch (e) {
+    console.error('ftp_list_dir failed:', e)
+  } finally {
+    remoteLoading.value = false
+  }
+}
+
+// ── File operations ──────────────────────────────────────────────────────────
+
+async function uploadSelected() {
+  if (busy.value) return
+  const files = localPanelRef.value?.getSelected().filter(e => !e.isDir) ?? []
+  if (!files.length) return
+  busy.value = true
+  try {
+    for (const entry of files) {
+      const name = entry.name
+      const remoteTarget = joinPath(remotePath.value, name)
+      transfer.value = { name, transferred: 0, total: entry.size, direction: 'upload' }
+      await invoke('ftp_upload', {
+        tabId:      props.tab.id,
+        localPath:  entry.path,
+        remotePath: remoteTarget,
+      })
+    }
+    transfer.value = null
+    localPanelRef.value?.clearSelection()
+    await refreshRemote()
+  } catch (e) {
+    alert(`Upload failed: ${e}`)
+  } finally {
+    busy.value = false
+    transfer.value = null
+  }
+}
+
+async function downloadSelected() {
+  if (busy.value) return
+  const files = remotePanelRef.value?.getSelected().filter(e => !e.isDir) ?? []
+  if (!files.length) return
+  busy.value = true
+  try {
+    for (const entry of files) {
+      const name = entry.name
+      const localTarget = joinPath(localPath.value, name)
+      transfer.value = { name, transferred: 0, total: entry.size, direction: 'download' }
+      await invoke('ftp_download', {
+        tabId:      props.tab.id,
+        remotePath: entry.path,
+        localPath:  localTarget,
+      })
+    }
+    transfer.value = null
+    remotePanelRef.value?.clearSelection()
+    await refreshLocal()
+  } catch (e) {
+    alert(`Download failed: ${e}`)
+  } finally {
+    busy.value = false
+    transfer.value = null
+  }
+}
+
+async function deleteSelected() {
+  if (busy.value) return
+  const panel    = activePanel.value
+  const panelRef = panel === 'local' ? localPanelRef.value : remotePanelRef.value
+  const selected = panelRef?.getSelected() ?? []
+  if (!selected.length) return
+
+  const names = selected.map(e => e.name).join(', ')
+  if (!confirm(`Delete ${selected.length} item(s)?\n${names}`)) return
+
+  busy.value = true
+  try {
+    if (panel === 'remote') {
+      for (const entry of selected) {
+        await invoke('ftp_delete', { tabId: props.tab.id, path: entry.path, isDir: entry.isDir })
+      }
+      panelRef?.clearSelection()
+      await refreshRemote()
+    } else {
+      for (const entry of selected) {
+        if (entry.isDir) {
+          await invoke('local_delete_dir',  { path: entry.path }).catch(() => {})
+        } else {
+          await invoke('local_delete_file', { path: entry.path }).catch(() => {})
+        }
+      }
+      panelRef?.clearSelection()
+      await refreshLocal()
+    }
+  } catch (e) {
+    alert(`Delete failed: ${e}`)
+  } finally {
+    busy.value = false
+  }
+}
+
+function renameSelected() {
+  if (busy.value) return
+  const panel    = activePanel.value
+  const panelRef = panel === 'local' ? localPanelRef.value : remotePanelRef.value
+  const selected = panelRef?.getSelected() ?? []
+  if (selected.length !== 1) { alert('Select exactly one item to rename.'); return }
+  renameTarget.value = selected[0]
+  renameName.value   = selected[0].name
+  nextTick(() => { renameInputEl.value?.focus(); renameInputEl.value?.select() })
+}
+
+async function commitRename() {
+  if (!renameTarget.value || !renameName.value.trim()) return
+  const target  = renameTarget.value
+  const newName = renameName.value.trim()
+  if (newName === target.name) { renameTarget.value = null; return }
+
+  busy.value = true
+  renameTarget.value = null
+  try {
+    if (activePanel.value === 'remote') {
+      const dir     = target.path.substring(0, target.path.lastIndexOf('/') + 1)
+      const newPath = dir + newName
+      await invoke('ftp_rename', { tabId: props.tab.id, fromPath: target.path, toPath: newPath })
+      await refreshRemote()
+    } else {
+      await refreshLocal()
+    }
+  } catch (e) {
+    alert(`Rename failed: ${e}`)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function mkdirLocal() {
+  const name = prompt('New folder name:')
+  if (!name) return
+  if (hasTauri) {
+    try {
+      await invoke('local_mkdir', { path: joinPath(localPath.value, name) })
+      await refreshLocal()
+    } catch (e) {
+      alert(`Cannot create folder: ${e}`)
+    }
+  }
+}
+
+async function mkdirRemote() {
+  const name = prompt('New folder name:')
+  if (!name) return
+  try {
+    await invoke('ftp_mkdir', { tabId: props.tab.id, path: joinPath(remotePath.value, name) })
+    await refreshRemote()
+  } catch (e) {
+    alert(`Cannot create folder: ${e}`)
+  }
+}
+
+function mkdirActive() {
+  if (activePanel.value === 'remote') mkdirRemote()
+  else mkdirLocal()
+}
+
+// ── Keyboard shortcuts ───────────────────────────────────────────────────────
+
+function onGlobalKeyDown(e: KeyboardEvent) {
+  if (e.key === 'F5')     { e.preventDefault(); activePanel.value === 'local' ? uploadSelected() : downloadSelected() }
+  if (e.key === 'Delete') { e.preventDefault(); deleteSelected() }
+  if (e.key === 'F2')     { e.preventDefault(); renameSelected() }
+  if (e.key === 'F7')     { e.preventDefault(); mkdirActive() }
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+function joinPath(base: string, name: string): string {
+  const sep = base.includes('\\') ? '\\' : '/'
+  return base.replace(new RegExp(`[${sep}]+$`), '') + sep + name
+}
+
+function mockEntries(): FileEntry[] {
+  return [
+    { name: '..', path: '/', isDir: true, isSymlink: false, size: 0, modified: null, permissions: null },
+    { name: 'pub', path: '/pub', isDir: true, isSymlink: false, size: 0, modified: Date.now() / 1000 - 86400, permissions: 0o755 },
+    { name: 'README.txt', path: '/README.txt', isDir: false, isSymlink: false, size: 512, modified: Date.now() / 1000 - 3600, permissions: 0o644 },
+  ]
+}
+
+// ── Lifecycle ────────────────────────────────────────────────────────────────
+
+onMounted(connect)
+
+onUnmounted(() => {
+  cleanupListeners()
+  if (hasTauri) invoke('ftp_disconnect', { tabId: props.tab.id }).catch(() => {})
+})
+
+watch(() => props.tab.isActive, (active) => {
+  if (active && props.tab.status === 'connected') {
+    nextTick(() => {
+      if (panelsEl.value && leftWidth.value === 400) {
+        leftWidth.value = Math.floor((panelsEl.value.offsetWidth - 5) / 2)
+      }
+    })
+  }
+})
+</script>
+
+<style scoped>
+.ftp-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg-app);
+  position: absolute;
+  inset: 0;
+  outline: none;
+}
+
+/* Toolbar */
+.ftp-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+  padding: 0 10px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.ftp-toolbar__left,
+.ftp-toolbar__right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ftp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.dot--connected  { background: var(--status-connected); box-shadow: 0 0 5px var(--status-connected); }
+.dot--connecting { background: var(--status-connecting); animation: pulse-dot 1.2s infinite; }
+.dot--error      { background: var(--status-error); }
+.dot--idle       { background: var(--status-idle); }
+@keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
+
+.ftp-toolbar__title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ftp-toolbar__host {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.ftp-anon-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  background: var(--type-ftp-bg);
+  color: var(--type-ftp-text);
+  border-radius: var(--r-xs);
+  text-transform: uppercase;
+  letter-spacing: .05em;
+}
+
+.ftp-tbtn {
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-xs);
+  color: var(--text-muted);
+  transition: color var(--ease-fast), background var(--ease-fast);
+}
+.ftp-tbtn:hover { color: var(--color-danger); background: var(--bg-hover); }
+
+/* Body */
+.ftp-body {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+  position: relative;
+}
+
+/* Panels */
+.ftp-panels {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.ftp-panel-left {
+  flex-shrink: 0;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.ftp-splitter {
+  width: 5px;
+  flex-shrink: 0;
+  background: var(--border-subtle);
+  cursor: col-resize;
+  transition: background var(--ease-fast);
+}
+.ftp-splitter:hover { background: var(--type-ftp-bg); }
+
+.ftp-panel-right {
+  flex: 1;
+  overflow: hidden;
+  min-width: 0;
+}
+
+/* Overlays */
+.ftp-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-app);
+  z-index: 10;
+}
+
+.ftp-connecting {
+  gap: 16px;
+  animation: fade-in var(--ease-slow);
+}
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+.ftp-spinner {
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--border-default);
+  border-top-color: var(--type-ftp-text);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.ftp-overlay__title { font-size: 14px; color: var(--text-primary); }
+.ftp-overlay__sub   { font-size: 12px; color: var(--text-muted); margin-top: 3px; }
+
+.ftp-error {
+  flex-direction: column;
+  gap: 12px;
+  color: var(--color-danger);
+}
+
+.ftp-overlay__msg {
+  font-size: 13px;
+  color: var(--text-secondary);
+  max-width: 360px;
+  text-align: center;
+}
+
+.ftp-error__retry {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 16px;
+  background: var(--color-danger);
+  color: #fff;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  font-weight: 500;
+}
+.ftp-error__retry:hover { opacity: .85; }
+
+/* Rename overlay */
+.ftp-rename-overlay { background: rgba(13, 17, 23, 0.75); backdrop-filter: blur(4px); }
+
+.rename-box {
+  width: 320px;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-lg);
+  box-shadow: 0 16px 48px rgba(0,0,0,.4);
+  overflow: hidden;
+}
+
+.rename-box__header {
+  padding: 12px 16px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.rename-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 16px;
+  background: var(--bg-elevated);
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: var(--font-mono);
+}
+.rename-input:focus { outline: none; border-bottom-color: var(--type-ftp-text); }
+
+.rename-box__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px;
+}
+
+.cred-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  font-weight: 500;
+  transition: all var(--ease-fast);
+}
+.cred-btn--ghost { color: var(--text-secondary); }
+.cred-btn--ghost:hover { color: var(--text-primary); background: var(--bg-hover); }
+.cred-btn--primary { background: var(--type-ftp-text); color: #000; }
+.cred-btn--primary:hover { opacity: .85; }
+
+/* Action bar */
+.ftp-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 8px;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.ftp-actions__sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border-default);
+  margin: 0 4px;
+}
+
+.ftp-action-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: all var(--ease-fast);
+}
+.ftp-action-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.ftp-action-btn:disabled { opacity: .4; cursor: not-allowed; }
+.ftp-action-btn--primary { color: var(--type-ftp-text); }
+.ftp-action-btn--primary:hover:not(:disabled) { background: var(--type-ftp-bg); }
+
+/* Transfer progress */
+.ftp-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px;
+  background: var(--bg-elevated);
+  border-top: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.ftp-progress__name {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ftp-progress__bar {
+  flex: 1;
+  height: 4px;
+  background: var(--border-default);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.ftp-progress__fill {
+  height: 100%;
+  background: var(--type-ftp-text);
+  transition: width 200ms ease;
+  border-radius: 2px;
+}
+
+.ftp-progress__pct {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  width: 32px;
+  text-align: right;
+  flex-shrink: 0;
+}
+</style>
