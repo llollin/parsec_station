@@ -3,7 +3,7 @@
     class="session-item"
     :class="[`session-item--${session.status}`]"
     @dblclick="tabs.open(session)"
-    @contextmenu.prevent="showMenu = true"
+    @contextmenu.prevent="openMenu"
   >
     <span class="session-item__dot" :class="`dot--${session.status}`" />
 
@@ -22,29 +22,151 @@
       <button class="session-item__action-btn" title="Connect" @click.stop="tabs.open(session)">
         <PlayIcon :size="12" />
       </button>
-      <button class="session-item__action-btn" title="Toggle favorite" @click.stop="sessionsStore.toggleFavorite(session.id)">
-        <StarIcon :size="12" :fill="session.isFavorite ? 'currentColor' : 'none'" />
+      <button
+        class="session-item__action-btn"
+        :title="session.isFavorite ? 'Remove from favorites' : 'Add to favorites'"
+        @click.stop="sessionsStore.toggleFavorite(session.id)"
+      >
+        <StarIcon :size="12" :fill="session.isFavorite ? 'currentColor' : 'none'" :class="{ 'star--active': session.isFavorite }" />
       </button>
-      <button class="session-item__action-btn session-item__action-btn--more" title="More">
+      <button class="session-item__action-btn" title="More actions" @click.stop="openMenuFromButton($event)">
         <MoreHorizontalIcon :size="12" />
       </button>
     </div>
   </div>
+
+  <!-- Context menu via Teleport -->
+  <Teleport to="body">
+    <div v-if="showMenu" class="ctx-backdrop" @mousedown.self="closeMenu" />
+    <div
+      v-if="showMenu"
+      ref="menuEl"
+      class="ctx-menu"
+      :style="menuStyle"
+      @keydown.esc="closeMenu"
+    >
+      <button class="ctx-item" @click="onConnect">
+        <PlayIcon :size="13" class="ctx-item__icon ctx-item__icon--green" />
+        Connect
+      </button>
+
+      <div class="ctx-divider" />
+
+      <button class="ctx-item" @click="onEdit">
+        <PencilIcon :size="13" class="ctx-item__icon" />
+        Edit
+      </button>
+
+      <button class="ctx-item" @click="onToggleFavorite">
+        <StarIcon
+          :size="13"
+          class="ctx-item__icon"
+          :class="{ 'ctx-item__icon--yellow': session.isFavorite }"
+          :fill="session.isFavorite ? 'currentColor' : 'none'"
+        />
+        {{ session.isFavorite ? 'Remove from Favorites' : 'Add to Favorites' }}
+      </button>
+
+      <div class="ctx-divider" />
+
+      <template v-if="!confirmingDelete">
+        <button class="ctx-item ctx-item--danger" @click="confirmingDelete = true">
+          <Trash2Icon :size="13" class="ctx-item__icon" />
+          Delete
+        </button>
+      </template>
+      <template v-else>
+        <div class="ctx-confirm">
+          <span class="ctx-confirm__label">Delete "{{ session.name }}"?</span>
+          <div class="ctx-confirm__actions">
+            <button class="ctx-confirm__btn ctx-confirm__btn--cancel" @click="confirmingDelete = false">No</button>
+            <button class="ctx-confirm__btn ctx-confirm__btn--ok" @click="onDelete">Yes, delete</button>
+          </div>
+        </div>
+      </template>
+    </div>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { PlayIcon, StarIcon, MoreHorizontalIcon } from 'lucide-vue-next'
+import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { PlayIcon, StarIcon, MoreHorizontalIcon, PencilIcon, Trash2Icon } from 'lucide-vue-next'
 import type { Session } from '@/types'
 import { SESSION_LABELS } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
 import { useSessionsStore } from '@/stores/sessions'
+import { useUiStore } from '@/stores/ui'
 
-defineProps<{ session: Session }>()
+const props = defineProps<{ session: Session }>()
 
 const tabs = useTabsStore()
 const sessionsStore = useSessionsStore()
+const ui = useUiStore()
+
 const showMenu = ref(false)
+const confirmingDelete = ref(false)
+const menuEl = ref<HTMLElement | null>(null)
+const menuPos = ref({ x: 0, y: 0 })
+
+const MENU_W = 200
+const MENU_H = 180
+
+const menuStyle = computed(() => {
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const x = menuPos.value.x + MENU_W > vw ? vw - MENU_W - 8 : menuPos.value.x
+  const y = menuPos.value.y + MENU_H > vh ? vh - MENU_H - 8 : menuPos.value.y
+  return { left: `${x}px`, top: `${y}px` }
+})
+
+function openMenu(e: MouseEvent) {
+  menuPos.value = { x: e.clientX, y: e.clientY }
+  confirmingDelete.value = false
+  showMenu.value = true
+  nextTick(() => menuEl.value?.focus())
+}
+
+function openMenuFromButton(e: MouseEvent) {
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  menuPos.value = { x: rect.left, y: rect.bottom + 4 }
+  confirmingDelete.value = false
+  showMenu.value = true
+  nextTick(() => menuEl.value?.focus())
+}
+
+function closeMenu() {
+  showMenu.value = false
+  confirmingDelete.value = false
+}
+
+function onConnect() {
+  closeMenu()
+  tabs.open(props.session)
+}
+
+function onEdit() {
+  closeMenu()
+  ui.openEditSession(props.session.id)
+}
+
+function onToggleFavorite() {
+  sessionsStore.toggleFavorite(props.session.id)
+  closeMenu()
+}
+
+function onDelete() {
+  sessionsStore.removeSession(props.session.id)
+  closeMenu()
+}
+
+function onDocClick(e: MouseEvent) {
+  if (showMenu.value && menuEl.value && !menuEl.value.contains(e.target as Node)) {
+    closeMenu()
+  }
+}
+
+onMounted(() => document.addEventListener('mousedown', onDocClick))
+onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
 </script>
 
 <style scoped>
@@ -136,4 +258,91 @@ const showMenu = ref(false)
   transition: background var(--ease-fast), color var(--ease-fast);
 }
 .session-item__action-btn:hover { background: var(--bg-elevated); color: var(--text-primary); }
+
+.star--active { color: var(--color-warning); }
+
+/* ── Context menu ─────────────────────────────────────────────────────── */
+.ctx-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1998;
+}
+
+.ctx-menu {
+  position: fixed;
+  z-index: 1999;
+  min-width: 192px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-md);
+  box-shadow: 0 8px 32px rgba(0,0,0,.45);
+  padding: 4px;
+  outline: none;
+  animation: fade-in 80ms ease;
+}
+
+.ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--r-xs);
+  font-size: 13px;
+  color: var(--text-primary);
+  text-align: left;
+  transition: background var(--ease-fast);
+}
+.ctx-item:hover { background: var(--bg-hover); }
+.ctx-item--danger { color: var(--color-danger); }
+.ctx-item--danger:hover { background: rgba(var(--color-danger-rgb, 239,68,68), .12); }
+
+.ctx-item__icon { color: var(--text-muted); flex-shrink: 0; }
+.ctx-item__icon--green  { color: var(--status-connected); }
+.ctx-item__icon--yellow { color: var(--color-warning); }
+
+.ctx-divider {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 3px 6px;
+}
+
+/* Delete confirmation inline */
+.ctx-confirm {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ctx-confirm__label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.ctx-confirm__actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.ctx-confirm__btn {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  font-weight: 500;
+  transition: all var(--ease-fast);
+}
+.ctx-confirm__btn--cancel {
+  color: var(--text-secondary);
+  background: var(--bg-hover);
+}
+.ctx-confirm__btn--cancel:hover { color: var(--text-primary); }
+.ctx-confirm__btn--ok {
+  color: #fff;
+  background: var(--color-danger);
+}
+.ctx-confirm__btn--ok:hover { opacity: .85; }
 </style>

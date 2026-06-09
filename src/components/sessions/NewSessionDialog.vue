@@ -1,17 +1,17 @@
 <template>
   <Teleport to="body">
-    <div class="overlay" @click.self="ui.showNewSession = false">
+    <div class="overlay" @click.self="closeDialog">
       <div class="dialog" role="dialog" aria-modal="true">
         <!-- Header -->
         <div class="dialog__header">
           <div class="dialog__header-icon">
-            <PlusCircleIcon :size="18" />
+            <component :is="isEditMode ? EditIcon : PlusCircleIcon" :size="18" />
           </div>
           <div>
-            <h2 class="dialog__title">New Session</h2>
-            <p class="dialog__subtitle">Configure a remote connection</p>
+            <h2 class="dialog__title">{{ isEditMode ? 'Edit Session' : 'New Session' }}</h2>
+            <p class="dialog__subtitle">{{ isEditMode ? 'Update connection settings' : 'Configure a remote connection' }}</p>
           </div>
-          <button class="dialog__close" @click="ui.showNewSession = false">
+          <button class="dialog__close" @click="closeDialog">
             <XIcon :size="16" />
           </button>
         </div>
@@ -117,12 +117,20 @@
 
         <!-- Footer -->
         <div class="dialog__footer">
-          <button class="btn btn--ghost" @click="ui.showNewSession = false">Cancel</button>
-          <button class="btn btn--secondary" @click="saveAndClose">Save Only</button>
-          <button class="btn btn--primary" :disabled="!canSubmit" @click="saveAndConnect">
-            <ZapIcon :size="13" />
-            Save & Connect
-          </button>
+          <button class="btn btn--ghost" @click="closeDialog">Cancel</button>
+          <template v-if="isEditMode">
+            <button class="btn btn--primary" :disabled="!canSubmit" @click="saveEdit">
+              <EditIcon :size="13" />
+              Save Changes
+            </button>
+          </template>
+          <template v-else>
+            <button class="btn btn--secondary" @click="saveAndClose">Save Only</button>
+            <button class="btn btn--primary" :disabled="!canSubmit" @click="saveAndConnect">
+              <ZapIcon :size="13" />
+              Save & Connect
+            </button>
+          </template>
         </div>
       </div>
     </div>
@@ -130,9 +138,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import {
-  XIcon, PlusCircleIcon, ZapIcon,
+  XIcon, PlusCircleIcon, ZapIcon, PencilIcon as EditIcon,
   TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, GlobeIcon,
 } from 'lucide-vue-next'
 import type { SessionType } from '@/types'
@@ -144,6 +152,8 @@ import { useTabsStore } from '@/stores/tabs'
 const ui = useUiStore()
 const sessions = useSessionsStore()
 const tabs = useTabsStore()
+
+const isEditMode = computed(() => ui.editSessionId !== null)
 
 const authMode    = ref<'password' | 'key'>('password')
 const ftpAnonymous = ref(true)
@@ -159,6 +169,24 @@ const form = ref({
   group: sessions.groups[0]?.id ?? '',
   description: '',
 })
+
+watch(() => ui.editSessionId, (id) => {
+  if (!id) return
+  const s = sessions.allSessions.find(s => s.id === id)
+  if (!s) return
+  form.value = {
+    name: s.name,
+    type: s.type,
+    host: s.host,
+    port: s.port,
+    username: s.username ?? '',
+    password: s.password ?? '',
+    keyPath: s.keyPath ?? '',
+    group: s.group ?? sessions.groups[0]?.id ?? '',
+    description: s.description ?? '',
+  }
+  authMode.value = s.authMode ?? 'password'
+}, { immediate: true })
 
 const sessionTypes = [
   { type: 'ssh' as SessionType,    label: 'SSH',    icon: TerminalIcon   },
@@ -205,29 +233,42 @@ async function browseKeyFile() {
   if (filePath) form.value.keyPath = filePath as string
 }
 
+function closeDialog() {
+  ui.showNewSession = false
+  ui.editSessionId = null
+}
+
+function resetForm() {
+  form.value = {
+    name: '', type: 'ssh', host: '', port: 22,
+    username: '', password: '', keyPath: '',
+    group: sessions.groups[0]?.id ?? '', description: '',
+  }
+  authMode.value = 'password'
+}
+
+function saveEdit() {
+  if (!canSubmit.value || !ui.editSessionId) return
+  sessions.updateSession(ui.editSessionId, { ...form.value, authMode: authMode.value })
+  closeDialog()
+}
+
 function saveAndClose() {
   if (!canSubmit.value) return
-  sessions.addSession({
-    ...form.value,
-    authMode: authMode.value,
-  })
-  ui.showNewSession = false
+  sessions.addSession({ ...form.value, authMode: authMode.value })
+  closeDialog()
+  resetForm()
 }
 
 function saveAndConnect() {
   if (!canSubmit.value) return
   const id = `s${Date.now()}`
-  const session = {
-    ...form.value,
-    id,
-    authMode: authMode.value,
-    status: 'idle' as const,
-  }
+  const session = { ...form.value, id, authMode: authMode.value, status: 'idle' as const }
   sessions.addSession(session)
-  // Open with full session info so TerminalView has credentials
   const stored = sessions.allSessions.find(s => s.id === id) ?? session as any
   tabs.open(stored)
-  ui.showNewSession = false
+  closeDialog()
+  resetForm()
 }
 </script>
 

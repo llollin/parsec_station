@@ -129,10 +129,15 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
   }
 
+  function updateSession(sessionId: string, updates: Partial<Omit<Session, 'id' | 'status'>>) {
+    const s = allSessions.value.find(s => s.id === sessionId)
+    if (s) Object.assign(s, updates)
+  }
+
   return {
     groups, filteredGroups, searchQuery, isLoaded,
     connectedCount, totalCount, allSessions,
     loadFromFile,
-    toggleGroup, toggleFavorite, addSession, setSessionStatus, addGroup, removeSession,
+    toggleGroup, toggleFavorite, addSession, setSessionStatus, addGroup, removeSession, updateSession,
   }
 })
