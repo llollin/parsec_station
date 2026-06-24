@@ -794,6 +794,26 @@ fn local_home_dir() -> Result<String, String> {
     home.map_err(|_| "Cannot determine home directory".to_string())
 }
 
+#[tauri::command]
+async fn local_mkdir(path: String) -> Result<(), String> {
+    std::fs::create_dir(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn local_delete_file(path: String) -> Result<(), String> {
+    std::fs::remove_file(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn local_delete_dir(path: String) -> Result<(), String> {
+    std::fs::remove_dir_all(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn local_rename(from_path: String, to_path: String) -> Result<(), String> {
+    std::fs::rename(&from_path, &to_path).map_err(|e| e.to_string())
+}
+
 // ─── FTP helpers ──────────────────────────────────────────────────────────────
 
 fn parse_ftp_entry(line: &str, parent_path: &str) -> Option<FileEntry> {
@@ -1206,6 +1226,10 @@ pub fn run() {
             sftp_disconnect,
             local_list_dir,
             local_home_dir,
+            local_mkdir,
+            local_delete_file,
+            local_delete_dir,
+            local_rename,
             ftp_connect,
             ftp_disconnect,
             ftp_home_dir,
