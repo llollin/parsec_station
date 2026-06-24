@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { Tab, Session, SessionType, SessionStatus } from '@/types'
+import { useSessionsStore } from '@/stores/sessions'
 
 export const useTabsStore = defineStore('tabs', () => {
   const tabs = ref<Tab[]>([])
@@ -25,6 +26,8 @@ export const useTabsStore = defineStore('tabs', () => {
   function open(session: Session) {
     const existing = tabs.value.find(t => t.sessionId === session.id)
     if (existing) { activate(existing.id); return }
+
+    useSessionsStore().touchLastConnected(session.id)
 
     const tab: Tab = {
       id:        `t${Date.now()}`,

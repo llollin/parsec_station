@@ -141,10 +141,15 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (s) Object.assign(s, updates)
   }
 
+  function touchLastConnected(sessionId: string) {
+    const s = allSessions.value.find(s => s.id === sessionId)
+    if (s) s.lastConnected = new Date().toISOString()
+  }
+
   return {
     groups, filteredGroups, searchQuery, isLoaded,
     connectedCount, totalCount, allSessions,
     loadFromFile,
-    toggleGroup, toggleFavorite, addSession, setSessionStatus, addGroup, renameGroup, removeGroup, removeSession, updateSession,
+    toggleGroup, toggleFavorite, addSession, setSessionStatus, addGroup, renameGroup, removeGroup, removeSession, updateSession, touchLastConnected,
   }
 })
