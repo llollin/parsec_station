@@ -54,7 +54,7 @@
     </div>
 
     <!-- File list -->
-    <div class="fpanel__list" ref="listEl">
+    <div class="fpanel__list" ref="listEl" @contextmenu.prevent>
       <div v-if="loading" class="fpanel__loading">
         <div class="fpanel__spinner" />
         Loading...
@@ -74,6 +74,8 @@
           @click.ctrl.stop="toggleSelect(entry)"
           @click.shift.stop="shiftSelect(entry)"
           @dblclick.stop="onDblClick(entry)"
+          @mousedown.right="onRightDown(entry, $event)"
+          @mouseenter="onRightEnter(entry)"
         >
           <span class="fpanel__item-icon">
             <FolderIcon v-if="entry.isDir && entry.name !== '..'" :size="14" />
@@ -105,7 +107,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import {
   ArrowUpIcon, RefreshCwIcon, FolderPlusIcon,
   FolderIcon, FileIcon, CornerUpLeftIcon,
@@ -253,6 +255,41 @@ function shiftSelect(entry: FileEntry) {
   selected.value = s
   cursor.value = entry.path
 }
+
+// ── Right-button selection (mc-style) ─────────────────────────────────────────
+
+const rightDragging = ref(false)
+const rightDragMode = ref<'select' | 'deselect'>('select')
+
+function onRightDown(entry: FileEntry, e: MouseEvent) {
+  e.preventDefault()
+  emit('focus')
+  if (entry.name === '..') return
+  cursor.value = entry.path
+  lastClickIdx.value = sorted.value.findIndex(en => en.path === entry.path)
+  rightDragMode.value = selected.value.has(entry.path) ? 'deselect' : 'select'
+  applyRight(entry)
+  rightDragging.value = true
+}
+
+function onRightEnter(entry: FileEntry) {
+  if (!rightDragging.value || entry.name === '..') return
+  applyRight(entry)
+  cursor.value = entry.path
+  lastClickIdx.value = sorted.value.findIndex(en => en.path === entry.path)
+}
+
+function applyRight(entry: FileEntry) {
+  const s = new Set(selected.value)
+  if (rightDragMode.value === 'select') s.add(entry.path)
+  else s.delete(entry.path)
+  selected.value = s
+}
+
+function stopRightDrag() { rightDragging.value = false }
+
+onMounted(() => window.addEventListener('mouseup', stopRightDrag))
+onUnmounted(() => window.removeEventListener('mouseup', stopRightDrag))
 
 // ── Sort ────────────────────────────────────────────────────────────────────
 

@@ -524,7 +524,8 @@ async function commitRename() {
       await invoke('sftp_rename', { tabId: props.tab.id, fromPath: target.path, toPath: newPath })
       await refreshRemote()
     } else {
-      // Local rename: not implemented yet, just refresh
+      const dir = target.path.substring(0, target.path.lastIndexOf(target.path.includes('\\') ? '\\' : '/') + 1)
+      await invoke('local_rename', { fromPath: target.path, toPath: dir + newName })
       await refreshLocal()
     }
   } catch (e) {
@@ -534,33 +535,28 @@ async function commitRename() {
   }
 }
 
-async function mkdirLocal() {
-  const name = prompt('New folder name:')
-  if (!name) return
-  if (hasTauri) {
-    try {
-      await invoke('local_mkdir', { path: joinPath(localPath.value, name) })
-      await refreshLocal()
-    } catch (e) {
-      alert(`Cannot create folder: ${e}`)
-    }
-  }
+const folderDialog = ref(false)
+
+function mkdirLocal() { activePanel.value = 'local';  folderDialog.value = true }
+function mkdirRemote() { activePanel.value = 'remote'; folderDialog.value = true }
+
+function mkdirActive() {
+  folderDialog.value = true
 }
 
-async function mkdirRemote() {
-  const name = prompt('New folder name:')
-  if (!name) return
+async function commitMkdir(name: string) {
+  folderDialog.value = false
   try {
-    await invoke('sftp_mkdir', { tabId: props.tab.id, path: joinPath(remotePath.value, name) })
-    await refreshRemote()
+    if (activePanel.value === 'remote') {
+      await invoke('sftp_mkdir', { tabId: props.tab.id, path: joinPath(remotePath.value, name) })
+      await refreshRemote()
+    } else if (hasTauri) {
+      await invoke('local_mkdir', { path: joinPath(localPath.value, name) })
+      await refreshLocal()
+    }
   } catch (e) {
     alert(`Cannot create folder: ${e}`)
   }
-}
-
-function mkdirActive() {
-  if (activePanel.value === 'remote') mkdirRemote()
-  else mkdirLocal()
 }
 
 // ── Keyboard shortcuts ───────────────────────────────────────────────────────
