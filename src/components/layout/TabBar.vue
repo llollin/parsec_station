@@ -24,9 +24,7 @@
           <XIcon :size="10" />
         </button>
       </div>
-    </div>
 
-    <div class="tabbar__actions">
       <button
         class="tabbar__new-btn"
         title="New session (Ctrl+T)"
@@ -34,6 +32,9 @@
       >
         <PlusIcon :size="14" />
       </button>
+    </div>
+
+    <div class="tabbar__actions">
       <button class="tabbar__split-btn" title="Split pane horizontal">
         <PanelBottomIcon :size="14" />
       </button>
@@ -64,6 +65,7 @@ function typeIcon(type: SessionType) {
     rdp: MonitorIcon,
     vnc: MonitorIcon,
     sftp: FolderOpenIcon,
+    ftp: FolderOpenIcon,
     telnet: RadioIcon,
     serial: RadioIcon,
   }
@@ -193,4 +195,11 @@ function typeIcon(type: SessionType) {
 }
 .tabbar__new-btn:hover,
 .tabbar__split-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
+
+/* New-session button sits right after the last tab */
+.tabbar__tabs .tabbar__new-btn {
+  flex-shrink: 0;
+  align-self: center;
+  margin-left: 4px;
+}
 </style>

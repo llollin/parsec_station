@@ -5,7 +5,7 @@
       <ActivityBar />
       <Sidebar v-show="ui.sidebarOpen" />
       <main class="main-area">
-        <TabBar />
+        <TabBar v-if="!tabs.hasWelcome" />
         <div class="content-area">
           <WelcomeScreen v-if="tabs.tabs.length === 0" />
           <template v-for="tab in tabs.tabs" :key="tab.id">

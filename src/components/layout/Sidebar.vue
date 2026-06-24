@@ -21,11 +21,8 @@
       <SessionTree v-if="ui.activePanel === 'sessions'" />
 
       <div v-else-if="ui.activePanel === 'sftp'" class="sftp-panel">
-        <div v-if="fileManagerTabs.length === 0" class="sidebar__placeholder">
-          <FolderOpenIcon :size="32" />
-          <p>Open a SFTP or FTP session<br />to browse files</p>
-        </div>
-        <template v-else>
+        <!-- Quick switcher across all file-transfer connections -->
+        <template v-if="fileManagerTabs.length">
           <div class="sftp-panel__label">Open connections</div>
           <button
             v-for="t in fileManagerTabs"
@@ -37,9 +34,12 @@
             <span class="sftp-session-item__dot" :class="`dot--${t.status}`" />
             <span class="sftp-session-item__name">{{ t.title }}</span>
             <span class="sftp-session-item__badge" :class="`badge--${t.type}`">{{ t.type.toUpperCase() }}</span>
-            <span class="sftp-session-item__host">{{ t.host }}</span>
           </button>
+          <div class="sftp-panel__divider" />
         </template>
+
+        <!-- Single-panel remote browser of the active connection -->
+        <RemoteBrowser class="sftp-panel__browser" />
       </div>
 
       <div v-else-if="ui.activePanel === 'macros'" class="sidebar__placeholder">
@@ -61,9 +61,10 @@
 import { computed } from 'vue'
 import {
   ArrowUpDownIcon, LayersIcon, PanelLeftCloseIcon,
-  FolderOpenIcon, ZapIcon, ActivityIcon,
+  ZapIcon, ActivityIcon,
 } from 'lucide-vue-next'
 import SessionTree from '@/components/sessions/SessionTree.vue'
+import RemoteBrowser from '@/components/sftp/RemoteBrowser.vue'
 import { useUiStore } from '@/stores/ui'
 import { useTabsStore } from '@/stores/tabs'
 
@@ -163,7 +164,7 @@ const panelTitle = computed(() => ({
   display: flex;
   flex-direction: column;
   height: 100%;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .sftp-panel__label {
@@ -221,10 +222,15 @@ const panelTitle = computed(() => ({
 .badge--sftp { background: var(--type-sftp-bg); color: var(--type-sftp-text); }
 .badge--ftp  { background: var(--type-ftp-bg);  color: var(--type-ftp-text); }
 
-.sftp-session-item__host {
-  font-size: 10px;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
+.sftp-panel__divider {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 4px 0 0;
   flex-shrink: 0;
+}
+
+.sftp-panel__browser {
+  flex: 1;
+  min-height: 0;
 }
 </style>
