@@ -1,0 +1,129 @@
+<template>
+  <div class="idlg-overlay" @keydown.stop @click.self="$emit('cancel')">
+    <div class="idlg-box">
+      <div class="idlg-box__header">{{ title }}</div>
+      <input
+        class="idlg-input"
+        v-model="value"
+        ref="inputEl"
+        :placeholder="placeholder"
+        @keydown.enter="onSubmit"
+        @keydown.escape="$emit('cancel')"
+        spellcheck="false"
+      />
+      <div class="idlg-box__footer">
+        <button class="idlg-btn idlg-btn--ghost" @click="$emit('cancel')">{{ cancelLabel }}</button>
+        <button class="idlg-btn idlg-btn--primary" @click="onSubmit">{{ okLabel }}</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, onMounted, nextTick } from 'vue'
+
+const props = withDefaults(defineProps<{
+  title: string
+  initial?: string
+  placeholder?: string
+  okLabel?: string
+  cancelLabel?: string
+  selectAll?: boolean
+}>(), {
+  initial: '',
+  placeholder: '',
+  okLabel: 'OK',
+  cancelLabel: 'Cancel',
+  selectAll: false,
+})
+
+const emit = defineEmits<{
+  submit: [value: string]
+  cancel: []
+}>()
+
+const value   = ref(props.initial)
+const inputEl = ref<HTMLInputElement>()
+
+function onSubmit() {
+  const v = value.value.trim()
+  if (!v) return
+  emit('submit', v)
+}
+
+onMounted(() => {
+  nextTick(() => {
+    inputEl.value?.focus()
+    if (props.selectAll) inputEl.value?.select()
+  })
+})
+</script>
+
+<style scoped>
+.idlg-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(13, 17, 23, 0.75);
+  backdrop-filter: blur(4px);
+  z-index: 20;
+}
+
+.idlg-box {
+  width: 320px;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-lg);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, .4);
+  overflow: hidden;
+  animation: idlg-in var(--ease-normal);
+}
+@keyframes idlg-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
+.idlg-box__header {
+  padding: 12px 16px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.idlg-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 16px;
+  background: var(--bg-elevated);
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: var(--font-mono);
+}
+.idlg-input:focus { outline: none; border-bottom-color: var(--accent-blue); }
+
+.idlg-box__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px;
+}
+
+.idlg-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  font-weight: 500;
+  transition: all var(--ease-fast);
+}
+.idlg-btn--ghost { color: var(--text-secondary); }
+.idlg-btn--ghost:hover { color: var(--text-primary); background: var(--bg-hover); }
+.idlg-btn--primary { background: var(--accent-blue); color: #fff; }
+.idlg-btn--primary:hover { opacity: .85; }
+</style>

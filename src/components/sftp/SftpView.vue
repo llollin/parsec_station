@@ -158,6 +158,16 @@
         </div>
       </div>
     </div>
+
+    <!-- New folder dialog -->
+    <InputDialog
+      v-if="folderDialog"
+      :title="`New folder in ${activePanel === 'remote' ? 'remote' : 'local'} panel`"
+      placeholder="Folder name"
+      okLabel="Create"
+      @submit="commitMkdir"
+      @cancel="folderDialog = false"
+    />
   </div>
 </template>
 
@@ -171,6 +181,7 @@ import {
 } from 'lucide-vue-next'
 import FilePanel from './FilePanel.vue'
 import type { FileEntry } from './FilePanel.vue'
+import InputDialog from '@/components/common/InputDialog.vue'
 import type { Tab } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
 import { useSessionsStore } from '@/stores/sessions'

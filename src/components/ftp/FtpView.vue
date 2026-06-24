@@ -137,6 +137,16 @@
         </div>
       </div>
     </div>
+
+    <!-- New folder dialog -->
+    <InputDialog
+      v-if="folderDialog"
+      :title="`New folder in ${activePanel === 'remote' ? 'remote' : 'local'} panel`"
+      placeholder="Folder name"
+      okLabel="Create"
+      @submit="commitMkdir"
+      @cancel="folderDialog = false"
+    />
   </div>
 </template>
 
@@ -150,6 +160,7 @@ import {
 } from 'lucide-vue-next'
 import FilePanel from '@/components/sftp/FilePanel.vue'
 import type { FileEntry } from '@/components/sftp/FilePanel.vue'
+import InputDialog from '@/components/common/InputDialog.vue'
 import type { Tab } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
 import { useSessionsStore } from '@/stores/sessions'
@@ -459,6 +470,8 @@ async function commitRename() {
       await invoke('ftp_rename', { tabId: props.tab.id, fromPath: target.path, toPath: newPath })
       await refreshRemote()
     } else {
+      const dir = target.path.substring(0, target.path.lastIndexOf(target.path.includes('\\') ? '\\' : '/') + 1)
+      await invoke('local_rename', { fromPath: target.path, toPath: dir + newName })
       await refreshLocal()
     }
   } catch (e) {
@@ -468,33 +481,28 @@ async function commitRename() {
   }
 }
 
-async function mkdirLocal() {
-  const name = prompt('New folder name:')
-  if (!name) return
-  if (hasTauri) {
-    try {
-      await invoke('local_mkdir', { path: joinPath(localPath.value, name) })
-      await refreshLocal()
-    } catch (e) {
-      alert(`Cannot create folder: ${e}`)
-    }
-  }
+const folderDialog = ref(false)
+
+function mkdirLocal() { activePanel.value = 'local';  folderDialog.value = true }
+function mkdirRemote() { activePanel.value = 'remote'; folderDialog.value = true }
+
+function mkdirActive() {
+  folderDialog.value = true
 }
 
-async function mkdirRemote() {
-  const name = prompt('New folder name:')
-  if (!name) return
+async function commitMkdir(name: string) {
+  folderDialog.value = false
   try {
-    await invoke('ftp_mkdir', { tabId: props.tab.id, path: joinPath(remotePath.value, name) })
-    await refreshRemote()
+    if (activePanel.value === 'remote') {
+      await invoke('ftp_mkdir', { tabId: props.tab.id, path: joinPath(remotePath.value, name) })
+      await refreshRemote()
+    } else if (hasTauri) {
+      await invoke('local_mkdir', { path: joinPath(localPath.value, name) })
+      await refreshLocal()
+    }
   } catch (e) {
     alert(`Cannot create folder: ${e}`)
   }
-}
-
-function mkdirActive() {
-  if (activePanel.value === 'remote') mkdirRemote()
-  else mkdirLocal()
 }
 
 // ── Keyboard shortcuts ───────────────────────────────────────────────────────
