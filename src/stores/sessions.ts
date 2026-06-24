@@ -113,13 +113,20 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (s) s.status = status
   }
 
-  function addGroup(name: string) {
-    groups.value.push({
-      id: `g${Date.now()}`,
-      name,
-      expanded: true,
-      sessions: [],
-    })
+  function addGroup(name: string): string {
+    const id = `g${Date.now()}`
+    groups.value.push({ id, name, expanded: true, sessions: [] })
+    return id
+  }
+
+  function renameGroup(id: string, name: string) {
+    const g = groups.value.find(g => g.id === id)
+    if (g && name.trim()) g.name = name.trim()
+  }
+
+  function removeGroup(id: string) {
+    const idx = groups.value.findIndex(g => g.id === id)
+    if (idx !== -1) groups.value.splice(idx, 1)
   }
 
   function removeSession(sessionId: string) {
@@ -138,6 +145,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     groups, filteredGroups, searchQuery, isLoaded,
     connectedCount, totalCount, allSessions,
     loadFromFile,
-    toggleGroup, toggleFavorite, addSession, setSessionStatus, addGroup, removeSession, updateSession,
+    toggleGroup, toggleFavorite, addSession, setSessionStatus, addGroup, renameGroup, removeGroup, removeSession, updateSession,
   }
 })
