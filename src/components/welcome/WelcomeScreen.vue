@@ -18,127 +18,29 @@
       </div>
     </div>
 
-    <!-- ── Stats ─────────────────────────────────────────────────────────── -->
-    <div class="welcome__stats">
-      <div class="welcome__stat welcome__stat--blue">
-        <div class="welcome__stat-icon">
-          <TerminalIcon :size="15" />
-        </div>
-        <div class="welcome__stat-body">
-          <span class="welcome__stat-value">{{ sessions.totalCount }}</span>
-          <span class="welcome__stat-label">Sessions</span>
-        </div>
-      </div>
-      <div class="welcome__stat welcome__stat--green">
-        <div class="welcome__stat-icon">
-          <ActivityIcon :size="15" />
-        </div>
-        <div class="welcome__stat-body">
-          <span class="welcome__stat-value">{{ sessions.connectedCount }}</span>
-          <span class="welcome__stat-label">Connected</span>
-        </div>
-      </div>
-      <div class="welcome__stat welcome__stat--teal">
-        <div class="welcome__stat-icon">
-          <FolderIcon :size="15" />
-        </div>
-        <div class="welcome__stat-body">
-          <span class="welcome__stat-value">{{ sessions.groups.length }}</span>
-          <span class="welcome__stat-label">Groups</span>
-        </div>
-      </div>
-      <div class="welcome__stat welcome__stat--purple">
-        <div class="welcome__stat-icon">
-          <LayoutIcon :size="15" />
-        </div>
-        <div class="welcome__stat-body">
-          <span class="welcome__stat-value">{{ tabs.tabs.length }}</span>
-          <span class="welcome__stat-label">Open Tabs</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- ── Active Connections ─────────────────────────────────────────────── -->
-    <div v-if="tabs.tabs.length > 0" class="welcome__section">
-      <h2 class="welcome__section-title">
-        <span class="section-title__dot section-title__dot--live" />
-        Active Connections
-      </h2>
-      <div class="conn-list">
-        <div
-          v-for="tab in tabs.tabs"
-          :key="tab.id"
-          class="conn-item"
-          :class="{ 'conn-item--active': tab.isActive }"
-        >
-          <span class="conn-item__dot" :class="`dot--${tab.status}`" />
-          <div class="conn-item__icon" :class="`type-icon--${tab.type}`">
-            <component :is="typeIcon(tab.type)" :size="13" />
-          </div>
-          <div class="conn-item__info">
-            <span class="conn-item__name truncate">{{ tab.title }}</span>
-            <span class="conn-item__host truncate mono">
-              {{ tab.username ? tab.username + '@' : '' }}{{ tab.host }}:{{ tab.port }}
-            </span>
-          </div>
-          <span class="conn-item__badge" :class="`type--${tab.type}`">
-            {{ SESSION_LABELS[tab.type] }}
-          </span>
-          <button class="conn-item__focus" @click="focusTab(tab.id)" :title="tab.isActive ? 'Active' : 'Focus tab'">
-            <component :is="tab.isActive ? CheckIcon : ArrowRightIcon" :size="12" />
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- ── Quick Connect ──────────────────────────────────────────────────── -->
+    <!-- ── New Connection ─────────────────────────────────────────────────── -->
     <div class="welcome__section">
       <h2 class="welcome__section-title">
         <ZapIcon :size="14" />
-        Quick Connect
+        New Connection
       </h2>
-      <div class="welcome__card welcome__card--featured">
-        <div class="qc-form">
-          <div class="qc-type-group">
-            <button
-              v-for="t in qcTypes"
-              :key="t.type"
-              class="qc-type-btn"
-              :class="{ 'qc-type-btn--active': qcType === t.type, [`qc-type-btn--${t.type}`]: true }"
-              @click="qcType = t.type; qcPort = SESSION_DEFAULTS[t.type]"
-            >{{ t.label }}</button>
-          </div>
-          <div class="qc-row">
-            <div class="qc-field qc-field--host">
-              <label class="qc-label">Host / IP</label>
-              <input v-model="qcHost" class="qc-input" placeholder="192.168.1.1 or hostname" @keydown.enter="doQuickConnect" />
-            </div>
-            <div class="qc-field qc-field--port">
-              <label class="qc-label">Port</label>
-              <input v-model.number="qcPort" class="qc-input" type="number" />
-            </div>
-          </div>
-          <div class="qc-row">
-            <div class="qc-field qc-field--user">
-              <label class="qc-label">Username</label>
-              <input v-model="qcUser" class="qc-input" placeholder="root" />
-            </div>
-            <div class="qc-field qc-field--pass">
-              <label class="qc-label">Password</label>
-              <input v-model="qcPassword" class="qc-input" type="password" placeholder="leave empty to enter later" @keydown.enter="doQuickConnect" />
-            </div>
-          </div>
-          <div class="qc-actions">
-            <label class="qc-save-label">
-              <input type="checkbox" v-model="qcSave" class="qc-save-check" />
-              Save session
-            </label>
-            <button class="qc-connect-btn" :disabled="!qcHost" @click="doQuickConnect">
-              <PlayIcon :size="13" />
-              Connect
-            </button>
-          </div>
+      <div class="welcome__card welcome__card--featured qc-launch">
+        <div class="qc-tiles">
+          <button
+            v-for="t in connectTypes"
+            :key="t.type"
+            class="qc-tile"
+            :class="`qc-tile--${t.type}`"
+            @click="ui.openNewSession(t.type)"
+          >
+            <component :is="t.icon" :size="18" />
+            <span class="qc-tile__label">{{ t.label }}</span>
+          </button>
         </div>
+        <button class="qc-tile qc-tile--new" @click="ui.openNewSession()">
+          <PlusIcon :size="16" />
+          <span class="qc-tile__label">Custom…</span>
+        </button>
       </div>
     </div>
 
@@ -209,13 +111,12 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import {
-  ZapIcon, PlayIcon, ClockIcon, KeyboardIcon,
+  ZapIcon, ClockIcon, KeyboardIcon,
   TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, GlobeIcon,
-  ActivityIcon, FolderIcon, LayoutIcon, ArrowRightIcon, CheckIcon,
   StarIcon, ServerIcon, PlusIcon, ChevronUpIcon, ChevronDownIcon,
 } from 'lucide-vue-next'
 import type { SessionType } from '@/types'
-import { SESSION_LABELS, SESSION_DEFAULTS } from '@/types'
+import { SESSION_LABELS } from '@/types'
 import { useSessionsStore } from '@/stores/sessions'
 import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
@@ -224,53 +125,16 @@ const sessions = useSessionsStore()
 const tabs     = useTabsStore()
 const ui       = useUiStore()
 
-// ── Quick Connect ──────────────────────────────────────────────────────
-const qcType     = ref<SessionType>('ssh')
-const qcHost     = ref('')
-const qcPort     = ref(22)
-const qcUser     = ref('')
-const qcPassword = ref('')
-const qcSave     = ref(false)
-
-const qcTypes = [
-  { type: 'ssh'    as SessionType, label: 'SSH'    },
-  { type: 'rdp'    as SessionType, label: 'RDP'    },
-  { type: 'vnc'    as SessionType, label: 'VNC'    },
-  { type: 'sftp'   as SessionType, label: 'SFTP'   },
-  { type: 'ftp'    as SessionType, label: 'FTP'    },
-  { type: 'telnet' as SessionType, label: 'Telnet' },
-  { type: 'serial' as SessionType, label: 'Serial' },
+// ── New connection tiles (open the full dialog preset to a type) ─────────
+const connectTypes = [
+  { type: 'ssh'    as SessionType, label: 'SSH',    icon: TerminalIcon   },
+  { type: 'rdp'    as SessionType, label: 'RDP',    icon: MonitorIcon    },
+  { type: 'vnc'    as SessionType, label: 'VNC',    icon: MonitorIcon    },
+  { type: 'sftp'   as SessionType, label: 'SFTP',   icon: FolderOpenIcon },
+  { type: 'ftp'    as SessionType, label: 'FTP',    icon: GlobeIcon      },
+  { type: 'telnet' as SessionType, label: 'Telnet', icon: RadioIcon      },
+  { type: 'serial' as SessionType, label: 'Serial', icon: RadioIcon      },
 ]
-
-function doQuickConnect() {
-  if (!qcHost.value) return
-  if (qcSave.value) {
-    sessions.addSession({
-      name:     qcHost.value,
-      type:     qcType.value,
-      host:     qcHost.value,
-      port:     qcPort.value || SESSION_DEFAULTS[qcType.value],
-      username: qcUser.value     || undefined,
-      password: qcPassword.value || undefined,
-      authMode: qcPassword.value ? 'password' : undefined,
-      group:    sessions.groups[0]?.id,
-    })
-  }
-  tabs.openQuick({
-    name:     qcHost.value,
-    type:     qcType.value,
-    host:     qcHost.value,
-    port:     qcPort.value || SESSION_DEFAULTS[qcType.value],
-    username: qcUser.value     || undefined,
-    password: qcPassword.value || undefined,
-    authMode: qcPassword.value ? 'password' : undefined,
-  })
-}
-
-// ── Active connections ─────────────────────────────────────────────────
-function focusTab(tabId: string) {
-  tabs.activate(tabId)
-}
 
 // ── Recent sessions ────────────────────────────────────────────────────
 const sessionGroupMap = computed(() => {
@@ -380,58 +244,6 @@ const shortcuts = [
   color: var(--text-muted);
 }
 
-/* ── Stats ──────────────────────────────────────────────────────────── */
-.welcome__stats {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
-}
-
-.welcome__stat {
-  background: var(--bg-sidebar);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--r-md);
-  padding: 14px 14px 12px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  border-left-width: 3px;
-}
-
-.welcome__stat--blue   { border-left-color: var(--accent-blue); }
-.welcome__stat--green  { border-left-color: var(--status-connected); }
-.welcome__stat--teal   { border-left-color: var(--type-sftp-text, #3fb950); }
-.welcome__stat--purple { border-left-color: #a371f7; }
-
-.welcome__stat-icon {
-  width: 30px;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--r-sm);
-  flex-shrink: 0;
-}
-.welcome__stat--blue   .welcome__stat-icon { background: var(--bg-active);  color: var(--accent-blue);        }
-.welcome__stat--green  .welcome__stat-icon { background: rgba(63,185,80,.1); color: var(--status-connected);  }
-.welcome__stat--teal   .welcome__stat-icon { background: rgba(56,189,163,.1); color: var(--type-sftp-text, #3fb950); }
-.welcome__stat--purple .welcome__stat-icon { background: rgba(163,113,247,.1); color: #a371f7;                }
-
-.welcome__stat-body { display: flex; flex-direction: column; gap: 1px; }
-
-.welcome__stat-value {
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--text-primary);
-  line-height: 1;
-}
-
-.welcome__stat-label {
-  font-size: 11px;
-  color: var(--text-muted);
-  font-weight: 500;
-}
-
 /* ── Sections ───────────────────────────────────────────────────────── */
 .welcome__section { display: flex; flex-direction: column; gap: 10px; }
 
@@ -458,98 +270,7 @@ const shortcuts = [
 
 .toggle-chevron { margin-left: auto; color: var(--text-muted); }
 
-/* Live dot */
-.section-title__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.section-title__dot--live {
-  background: var(--status-connected);
-  box-shadow: 0 0 6px var(--status-connected);
-  animation: pulse-dot 2s infinite;
-}
-
-/* ── Active Connections ─────────────────────────────────────────────── */
-.conn-list {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.conn-item {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 7px 10px;
-  background: var(--bg-sidebar);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--r-sm);
-  transition: border-color var(--ease-fast), background var(--ease-fast);
-}
-.conn-item:hover { background: var(--bg-hover); border-color: var(--border-default); }
-.conn-item--active { border-color: var(--accent-blue-dim); background: var(--bg-active); }
-
-.conn-item__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.conn-item__icon {
-  width: 26px;
-  height: 26px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--r-xs);
-  flex-shrink: 0;
-}
-
-.conn-item__info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.conn-item__name {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.conn-item__host {
-  font-size: 10px;
-  color: var(--text-muted);
-}
-
-.conn-item__badge {
-  font-size: 9px;
-  font-weight: 700;
-  padding: 1px 5px;
-  border-radius: var(--r-xs);
-  letter-spacing: .04em;
-  flex-shrink: 0;
-}
-
-.conn-item__focus {
-  width: 24px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--r-xs);
-  color: var(--text-muted);
-  flex-shrink: 0;
-  transition: background var(--ease-fast), color var(--ease-fast);
-}
-.conn-item__focus:hover { background: var(--bg-elevated); color: var(--accent-blue); }
-
-/* ── Quick Connect ──────────────────────────────────────────────────── */
+/* ── New Connection ─────────────────────────────────────────────────── */
 .welcome__card {
   background: var(--bg-sidebar);
   border: 1px solid var(--border-default);
@@ -562,88 +283,52 @@ const shortcuts = [
   background: linear-gradient(135deg, var(--bg-sidebar) 0%, #1a2540 100%);
 }
 
-.qc-form { display: flex; flex-direction: column; gap: 10px; }
+.qc-launch { display: flex; flex-direction: column; gap: 10px; }
 
-.qc-type-group { display: flex; gap: 4px; flex-wrap: wrap; }
+.qc-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(86px, 1fr));
+  gap: 8px;
+}
 
-.qc-type-btn {
-  height: 26px;
-  padding: 0 12px;
-  border-radius: var(--r-sm);
+.qc-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 64px;
   border: 1px solid var(--border-default);
   background: var(--bg-elevated);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: .05em;
+  border-radius: var(--r-md);
   color: var(--text-secondary);
   transition: all var(--ease-fast);
 }
-.qc-type-btn:hover { border-color: var(--border-emphasis); color: var(--text-primary); }
-.qc-type-btn--ssh.qc-type-btn--active    { border-color: var(--type-ssh-text);  color: var(--type-ssh-text);  background: var(--type-ssh-bg);  }
-.qc-type-btn--rdp.qc-type-btn--active    { border-color: var(--type-rdp-text);  color: var(--type-rdp-text);  background: var(--type-rdp-bg);  }
-.qc-type-btn--vnc.qc-type-btn--active    { border-color: var(--type-vnc-text);  color: var(--type-vnc-text);  background: var(--type-vnc-bg);  }
-.qc-type-btn--sftp.qc-type-btn--active   { border-color: var(--type-sftp-text); color: var(--type-sftp-text); background: var(--type-sftp-bg); }
-.qc-type-btn--ftp.qc-type-btn--active    { border-color: var(--type-ftp-text);  color: var(--type-ftp-text);  background: var(--type-ftp-bg);  }
-.qc-type-btn--telnet.qc-type-btn--active { border-color: var(--type-tel-text);  color: var(--type-tel-text);  background: var(--type-tel-bg);  }
-.qc-type-btn--serial.qc-type-btn--active { border-color: var(--type-ser-text);  color: var(--type-ser-text);  background: var(--type-ser-bg);  }
+.qc-tile:hover { transform: translateY(-1px); }
 
-.qc-row { display: flex; gap: 8px; }
-
-.qc-field { display: flex; flex-direction: column; gap: 4px; }
-.qc-field--host { flex: 3; }
-.qc-field--port { flex: 1; }
-.qc-field--user { flex: 1; }
-.qc-field--pass { flex: 2; }
-
-.qc-label { font-size: 11px; color: var(--text-muted); font-weight: 500; }
-
-.qc-input {
-  height: 30px;
-  padding: 0 10px;
-  border-radius: var(--r-sm);
-  font-size: 12px;
-  width: 100%;
-}
-
-.qc-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.qc-save-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  user-select: none;
-}
-
-.qc-save-check {
-  accent-color: var(--accent-blue);
-  width: 13px;
-  height: 13px;
-  cursor: pointer;
-}
-
-.qc-connect-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  height: 32px;
-  padding: 0 18px;
-  background: var(--accent-blue);
-  color: #fff;
-  border-radius: var(--r-sm);
-  font-size: 13px;
+.qc-tile__label {
+  font-size: 11px;
   font-weight: 600;
-  transition: opacity var(--ease-fast);
+  letter-spacing: .04em;
 }
-.qc-connect-btn:hover:not(:disabled) { opacity: .85; }
-.qc-connect-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+.qc-tile--ssh:hover    { border-color: var(--type-ssh-text);  color: var(--type-ssh-text);  background: var(--type-ssh-bg);  }
+.qc-tile--rdp:hover    { border-color: var(--type-rdp-text);  color: var(--type-rdp-text);  background: var(--type-rdp-bg);  }
+.qc-tile--vnc:hover    { border-color: var(--type-vnc-text);  color: var(--type-vnc-text);  background: var(--type-vnc-bg);  }
+.qc-tile--sftp:hover   { border-color: var(--type-sftp-text); color: var(--type-sftp-text); background: var(--type-sftp-bg); }
+.qc-tile--ftp:hover    { border-color: var(--type-ftp-text);  color: var(--type-ftp-text);  background: var(--type-ftp-bg);  }
+.qc-tile--telnet:hover { border-color: var(--type-tel-text);  color: var(--type-tel-text);  background: var(--type-tel-bg);  }
+.qc-tile--serial:hover { border-color: var(--type-ser-text);  color: var(--type-ser-text);  background: var(--type-ser-bg);  }
+
+.qc-tile--new {
+  flex-direction: row;
+  height: 36px;
+  border-style: dashed;
+  color: var(--accent-blue);
+  border-color: var(--accent-blue-dim);
+  background: var(--bg-active);
+}
+.qc-tile--new:hover { transform: none; background: var(--bg-hover); }
 
 /* ── Recent Sessions Grid ───────────────────────────────────────────── */
 .welcome__grid {

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import type { SessionType } from '@/types'
 
 export type ActivityPanel = 'sessions' | 'sftp' | 'macros' | 'monitor'
 
@@ -10,6 +11,7 @@ export const useUiStore = defineStore('ui', () => {
   const showFilePanel  = ref(false)
   const sidebarWidth   = ref(264)
   const editSessionId  = ref<string | null>(null)
+  const presetType     = ref<SessionType | null>(null)
 
   function toggleSidebar() { sidebarOpen.value = !sidebarOpen.value }
   function setPanel(p: ActivityPanel) {
@@ -26,8 +28,14 @@ export const useUiStore = defineStore('ui', () => {
     showNewSession.value = true
   }
 
+  function openNewSession(type?: SessionType) {
+    editSessionId.value = null
+    presetType.value = type ?? null
+    showNewSession.value = true
+  }
+
   return {
-    sidebarOpen, activePanel, showNewSession, showFilePanel, sidebarWidth, editSessionId,
-    toggleSidebar, setPanel, openEditSession,
+    sidebarOpen, activePanel, showNewSession, showFilePanel, sidebarWidth, editSessionId, presetType,
+    toggleSidebar, setPanel, openEditSession, openNewSession,
   }
 })

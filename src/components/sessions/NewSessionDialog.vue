@@ -138,7 +138,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import {
   XIcon, PlusCircleIcon, ZapIcon, PencilIcon as EditIcon,
   TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, GlobeIcon,
@@ -188,6 +188,10 @@ watch(() => ui.editSessionId, (id) => {
   authMode.value = s.authMode ?? 'password'
 }, { immediate: true })
 
+onMounted(() => {
+  if (!isEditMode.value && ui.presetType) selectType(ui.presetType)
+})
+
 const sessionTypes = [
   { type: 'ssh' as SessionType,    label: 'SSH',    icon: TerminalIcon   },
   { type: 'rdp' as SessionType,    label: 'RDP',    icon: MonitorIcon    },
@@ -236,6 +240,7 @@ async function browseKeyFile() {
 function closeDialog() {
   ui.showNewSession = false
   ui.editSessionId = null
+  ui.presetType = null
 }
 
 function resetForm() {
