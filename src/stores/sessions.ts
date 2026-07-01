@@ -35,20 +35,58 @@ export const useSessionsStore = defineStore('sessions', () => {
   const searchQuery = ref('')
   const isLoaded    = ref(false)
 
+  function matchesQuery(s: Session, q: string): boolean {
+    return s.name.toLowerCase().includes(q) ||
+      s.host.toLowerCase().includes(q) ||
+      s.type.includes(q) ||
+      !!s.username?.toLowerCase().includes(q)
+  }
+
+  function filterGroup(g: SessionGroup, q: string): SessionGroup | null {
+    const sessions = g.sessions.filter(s => matchesQuery(s, q))
+    const children = (g.children ?? [])
+      .map(c => filterGroup(c, q))
+      .filter((c): c is SessionGroup => c !== null)
+    if (sessions.length === 0 && children.length === 0) return null
+    return { ...g, sessions, children, expanded: true }
+  }
+
   const filteredGroups = computed(() => {
     const q = searchQuery.value.toLowerCase().trim()
     if (!q) return groups.value
     return groups.value
-      .map(g => ({ ...g, sessions: g.sessions.filter(s =>
-        s.name.toLowerCase().includes(q) ||
-        s.host.toLowerCase().includes(q) ||
-        s.type.includes(q) ||
-        s.username?.toLowerCase().includes(q)
-      )}))
-      .filter(g => g.sessions.length > 0)
+      .map(g => filterGroup(g, q))
+      .filter((g): g is SessionGroup => g !== null)
   })
 
-  const allSessions    = computed(() => groups.value.flatMap(g => g.sessions))
+  function flattenSessions(list: SessionGroup[]): Session[] {
+    return list.flatMap(g => [...g.sessions, ...flattenSessions(g.children ?? [])])
+  }
+
+  function flattenGroups(list: SessionGroup[]): SessionGroup[] {
+    return list.flatMap(g => [g, ...flattenGroups(g.children ?? [])])
+  }
+
+  function findGroup(id: string, list: SessionGroup[] = groups.value): SessionGroup | undefined {
+    for (const g of list) {
+      if (g.id === id) return g
+      const found = findGroup(id, g.children ?? [])
+      if (found) return found
+    }
+    return undefined
+  }
+
+  function removeGroupFromList(id: string, list: SessionGroup[]): boolean {
+    const idx = list.findIndex(g => g.id === id)
+    if (idx !== -1) { list.splice(idx, 1); return true }
+    for (const g of list) {
+      if (g.children && removeGroupFromList(id, g.children)) return true
+    }
+    return false
+  }
+
+  const allSessions    = computed(() => flattenSessions(groups.value))
+  const allGroups      = computed(() => flattenGroups(groups.value))
   const connectedCount = computed(() => allSessions.value.filter(s => s.status === 'connected').length)
   const totalCount     = computed(() => allSessions.value.length)
 
@@ -60,7 +98,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       const { invoke } = await import('@tauri-apps/api/core')
       const saved = await invoke<SessionGroup[] | null>('sessions_load')
       if (saved && Array.isArray(saved)) {
-        saved.forEach(g => g.sessions.forEach(s => { s.status = 'idle' }))
+        flattenGroups(saved).forEach(g => g.sessions.forEach(s => { s.status = 'idle' }))
         groups.value = saved
       }
     } catch (e) {
@@ -72,14 +110,19 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   let saveTimer: ReturnType<typeof setTimeout> | null = null
 
+  function snapshotGroup(g: SessionGroup): SessionGroup {
+    return {
+      ...g,
+      sessions: g.sessions.map(s => ({ ...s, status: 'idle' as const })),
+      children: (g.children ?? []).map(snapshotGroup),
+    }
+  }
+
   function scheduleSave() {
     if (!isLoaded.value || !('__TAURI_INTERNALS__' in window)) return
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = setTimeout(async () => {
-      const snapshot = groups.value.map(g => ({
-        ...g,
-        sessions: g.sessions.map(s => ({ ...s, status: 'idle' as const })),
-      }))
+      const snapshot = groups.value.map(snapshotGroup)
       const { invoke } = await import('@tauri-apps/api/core')
       invoke('sessions_save', { data: snapshot }).catch(console.warn)
     }, 500)
@@ -90,7 +133,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   // ── Mutations ──────────────────────────────────────────────────────────
 
   function toggleGroup(id: string) {
-    const g = groups.value.find(g => g.id === id)
+    const g = findGroup(id)
     if (g) g.expanded = !g.expanded
   }
 
@@ -100,7 +143,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   function addSession(session: Omit<Session, 'id' | 'status'>) {
-    let group = groups.value.find(g => g.id === session.group)
+    let group = session.group ? findGroup(session.group) : undefined
     if (!group) {
       // Create group on the fly if it doesn't exist yet
       group = groups.value[0]
@@ -113,24 +156,32 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (s) s.status = status
   }
 
-  function addGroup(name: string): string {
+  function addGroup(name: string, parentId?: string): string {
     const id = `g${Date.now()}`
-    groups.value.push({ id, name, expanded: true, sessions: [] })
+    const newGroup: SessionGroup = { id, name, expanded: true, sessions: [], children: [] }
+    if (parentId) {
+      const parent = findGroup(parentId)
+      if (parent) {
+        if (!parent.children) parent.children = []
+        parent.children.push(newGroup)
+        return id
+      }
+    }
+    groups.value.push(newGroup)
     return id
   }
 
   function renameGroup(id: string, name: string) {
-    const g = groups.value.find(g => g.id === id)
+    const g = findGroup(id)
     if (g && name.trim()) g.name = name.trim()
   }
 
   function removeGroup(id: string) {
-    const idx = groups.value.findIndex(g => g.id === id)
-    if (idx !== -1) groups.value.splice(idx, 1)
+    removeGroupFromList(id, groups.value)
   }
 
   function removeSession(sessionId: string) {
-    for (const g of groups.value) {
+    for (const g of flattenGroups(groups.value)) {
       const idx = g.sessions.findIndex(s => s.id === sessionId)
       if (idx !== -1) { g.sessions.splice(idx, 1); break }
     }
@@ -148,7 +199,7 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   return {
     groups, filteredGroups, searchQuery, isLoaded,
-    connectedCount, totalCount, allSessions,
+    connectedCount, totalCount, allSessions, allGroups,
     loadFromFile,
     toggleGroup, toggleFavorite, addSession, setSessionStatus, addGroup, renameGroup, removeGroup, removeSession, updateSession, touchLastConnected,
   }

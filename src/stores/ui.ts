@@ -12,6 +12,8 @@ export const useUiStore = defineStore('ui', () => {
   const sidebarWidth   = ref(264)
   const editSessionId  = ref<string | null>(null)
   const presetType     = ref<SessionType | null>(null)
+  const presetGroup    = ref<string | null>(null)
+  const pendingRenameGroupId = ref<string | null>(null)
 
   function toggleSidebar() { sidebarOpen.value = !sidebarOpen.value }
   function setPanel(p: ActivityPanel) {
@@ -35,7 +37,7 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   return {
-    sidebarOpen, activePanel, showNewSession, showFilePanel, sidebarWidth, editSessionId, presetType,
+    sidebarOpen, activePanel, showNewSession, showFilePanel, sidebarWidth, editSessionId, presetType, presetGroup, pendingRenameGroupId,
     toggleSidebar, setPanel, openEditSession, openNewSession,
   }
 })

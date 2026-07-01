@@ -65,8 +65,21 @@ pub struct RdpConfig {
     port: Option<u16>,
     username: Option<String>,
     password: Option<String>,
+    domain: Option<String>,
     width: Option<u32>,
     height: Option<u32>,
+    full_screen: Option<bool>,
+    color_depth: Option<u32>,
+    admin_session: Option<bool>,
+    ignore_certificate: Option<bool>,
+    redirect_clipboard: Option<bool>,
+    redirect_drives: Option<bool>,
+    redirect_printers: Option<bool>,
+    redirect_audio: Option<bool>,
+    gateway_host: Option<String>,
+    gateway_port: Option<u16>,
+    gateway_username: Option<String>,
+    gateway_password: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -408,8 +421,15 @@ async fn launch_rdp(
     let _ = std::fs::remove_file(&rdp_path);
 
     #[cfg(windows)]
-    if config.password.is_some() {
-        cmdkey_delete(&config.host);
+    {
+        if config.password.is_some() {
+            cmdkey_delete(&config.host);
+        }
+        if config.gateway_password.is_some() {
+            if let Some(ref gw) = config.gateway_host {
+                cmdkey_delete(gw);
+            }
+        }
     }
 }
 
@@ -419,15 +439,17 @@ async fn launch_rdp_windows(
     config: &RdpConfig,
 ) -> Result<tokio::process::Child, String> {
     let host = &config.host;
-    let port = config.port.unwrap_or(3389);
-    let width = config.width.unwrap_or(1280);
-    let height = config.height.unwrap_or(800);
 
     if let (Some(ref user), Some(ref pass)) = (&config.username, &config.password) {
         cmdkey_store(host, user, pass).await;
     }
+    if let (Some(ref gw), Some(ref user), Some(ref pass)) =
+        (&config.gateway_host, &config.gateway_username, &config.gateway_password)
+    {
+        cmdkey_store(gw, user, pass).await;
+    }
 
-    let rdp_content = build_rdp_file(host, port, width, height, &config.username);
+    let rdp_content = build_rdp_file(config);
     let rdp_path = std::env::temp_dir().join(format!("parsec_{}.rdp", tab_id));
     std::fs::write(&rdp_path, rdp_content).map_err(|e| e.to_string())?;
 
@@ -443,34 +465,69 @@ async fn launch_rdp_windows(
 
 #[cfg(not(windows))]
 async fn launch_rdp_xfreerdp(config: &RdpConfig) -> Result<tokio::process::Child, String> {
-    let mut args = vec![
-        format!("/v:{}:{}", config.host, config.port.unwrap_or(3389)),
-        format!("/size:{}x{}", config.width.unwrap_or(1280), config.height.unwrap_or(800)),
-        "+clipboard".to_string(),
-        "/cert:ignore".to_string(),
-    ];
+    let mut args = vec![format!("/v:{}:{}", config.host, config.port.unwrap_or(3389))];
+
+    if config.full_screen.unwrap_or(false) {
+        args.push("/f".to_string());
+    } else {
+        args.push(format!("/size:{}x{}", config.width.unwrap_or(1280), config.height.unwrap_or(800)));
+    }
+    args.push(format!("/bpp:{}", config.color_depth.unwrap_or(32)));
+    args.push("/cert:ignore".to_string());
+
     if let Some(ref u) = config.username { args.push(format!("/u:{}", u)); }
     if let Some(ref p) = config.password { args.push(format!("/p:{}", p)); }
+    if let Some(ref d) = config.domain { args.push(format!("/d:{}", d)); }
+    if config.admin_session.unwrap_or(false) { args.push("/admin".to_string()); }
+
+    if config.redirect_clipboard.unwrap_or(true) { args.push("+clipboard".to_string()); }
+    if config.redirect_drives.unwrap_or(false) { args.push("/drive:home,.".to_string()); }
+    if config.redirect_printers.unwrap_or(false) { args.push("/printer".to_string()); }
+    if config.redirect_audio.unwrap_or(false) { args.push("/sound".to_string()); } else { args.push("/sound:sys:off".to_string()); }
+
+    if let Some(ref gw) = config.gateway_host {
+        args.push("/gt:rdp".to_string());
+        args.push(format!("/g:{}:{}", gw, config.gateway_port.unwrap_or(443)));
+        if let Some(ref gu) = config.gateway_username { args.push(format!("/gu:{}", gu)); }
+        if let Some(ref gp) = config.gateway_password { args.push(format!("/gp:{}", gp)); }
+    }
+
     tokio::process::Command::new("xfreerdp")
         .args(&args)
         .spawn()
         .map_err(|e| format!("xfreerdp not found: {e}"))
 }
 
-fn build_rdp_file(host: &str, port: u16, w: u32, h: u32, username: &Option<String>) -> String {
+fn build_rdp_file(config: &RdpConfig) -> String {
+    let port = config.port.unwrap_or(3389);
+    let full_screen = config.full_screen.unwrap_or(false);
+
     let mut lines = vec![
-        format!("full address:s:{}:{}", host, port),
-        "screen mode id:i:1".into(),
-        format!("desktopwidth:i:{}", w),
-        format!("desktopheight:i:{}", h),
-        "session bpp:i:32".into(),
+        format!("full address:s:{}:{}", config.host, port),
+        format!("screen mode id:i:{}", if full_screen { 2 } else { 1 }),
+        format!("desktopwidth:i:{}", config.width.unwrap_or(1280)),
+        format!("desktopheight:i:{}", config.height.unwrap_or(800)),
+        format!("session bpp:i:{}", config.color_depth.unwrap_or(32)),
         "compression:i:1".into(),
-        "authentication level:i:2".into(),
+        format!("authentication level:i:{}", if config.ignore_certificate.unwrap_or(false) { 0 } else { 2 }),
         "negotiate security layer:i:1".into(),
-        "redirectclipboard:i:1".into(),
+        format!("redirectclipboard:i:{}", if config.redirect_clipboard.unwrap_or(true) { 1 } else { 0 }),
+        format!("redirectdrives:i:{}", if config.redirect_drives.unwrap_or(false) { 1 } else { 0 }),
+        format!("redirectprinters:i:{}", if config.redirect_printers.unwrap_or(false) { 1 } else { 0 }),
+        format!("audiomode:i:{}", if config.redirect_audio.unwrap_or(false) { 0 } else { 2 }),
+        format!("administrative session:i:{}", if config.admin_session.unwrap_or(false) { 1 } else { 0 }),
         "autoreconnection enabled:i:1".into(),
     ];
-    if let Some(ref u) = username { lines.push(format!("username:s:{}", u)); }
+    if let Some(ref u) = config.username { lines.push(format!("username:s:{}", u)); }
+    if let Some(ref d) = config.domain { if !d.is_empty() { lines.push(format!("domain:s:{}", d)); } }
+    if let Some(ref gw) = config.gateway_host {
+        lines.push("gatewayusagemethod:i:1".into());
+        lines.push(format!("gatewayhostname:s:{}:{}", gw, config.gateway_port.unwrap_or(443)));
+        lines.push("gatewayprofileusagemethod:i:1".into());
+        lines.push("gatewaycredentialssource:i:0".into());
+    } else {
+        lines.push("gatewayusagemethod:i:0".into());
+    }
     lines.push("prompt for credentials:i:0".into());
     lines.join("\r\n")
 }

@@ -174,7 +174,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 10px 5px 20px;
+  padding: 5px 10px 5px calc(20px + var(--depth, 0) * 14px);
   border-radius: var(--r-xs);
   cursor: pointer;
   transition: background var(--ease-fast);

@@ -217,13 +217,27 @@ async function connect() {
   })
 
   try {
+    const opts = props.tab.rdpOptions
     await invoke('rdp_connect', {
       tabId: props.tab.id,
       config: {
-        host:     props.tab.host,
-        port:     props.tab.port,
-        username: props.tab.username,
-        password: props.tab.password,
+        host:              props.tab.host,
+        port:              props.tab.port,
+        username:          props.tab.username,
+        password:          props.tab.password,
+        domain:            opts?.domain || undefined,
+        fullScreen:        opts?.fullScreen,
+        colorDepth:        opts?.colorDepth,
+        adminSession:      opts?.adminSession,
+        ignoreCertificate: opts?.ignoreCertificate,
+        redirectClipboard: opts?.redirectClipboard,
+        redirectDrives:    opts?.redirectDrives,
+        redirectPrinters:  opts?.redirectPrinters,
+        redirectAudio:     opts?.redirectAudio,
+        gatewayHost:       opts?.gatewayHost,
+        gatewayPort:       opts?.gatewayPort,
+        gatewayUsername:   opts?.gatewayUsername,
+        gatewayPassword:   opts?.gatewayPassword,
       },
     })
   } catch (err) {

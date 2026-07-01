@@ -2,6 +2,22 @@ export type SessionType   = 'ssh' | 'rdp' | 'vnc' | 'sftp' | 'ftp' | 'telnet' | 
 export type SessionStatus = 'idle' | 'connecting' | 'connected' | 'error'
 export type AuthMode      = 'password' | 'key'
 
+export interface RdpOptions {
+  domain?: string
+  fullScreen?: boolean
+  colorDepth?: number
+  adminSession?: boolean
+  ignoreCertificate?: boolean
+  redirectClipboard?: boolean
+  redirectDrives?: boolean
+  redirectPrinters?: boolean
+  redirectAudio?: boolean
+  gatewayHost?: string
+  gatewayPort?: number
+  gatewayUsername?: string
+  gatewayPassword?: string
+}
+
 export interface Session {
   id: string
   name: string
@@ -18,6 +34,7 @@ export interface Session {
   lastConnected?: string
   status: SessionStatus
   tags?: string[]
+  rdpOptions?: RdpOptions
 }
 
 export interface SessionGroup {
@@ -25,6 +42,7 @@ export interface SessionGroup {
   name: string
   expanded: boolean
   sessions: Session[]
+  children?: SessionGroup[]
 }
 
 export interface Tab {
@@ -40,6 +58,7 @@ export interface Tab {
   authMode?: AuthMode
   status: SessionStatus
   isActive: boolean
+  rdpOptions?: RdpOptions
 }
 
 export const SESSION_DEFAULTS: Record<SessionType, number> = {

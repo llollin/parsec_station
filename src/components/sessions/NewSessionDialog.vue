@@ -104,13 +104,95 @@
             <div class="field">
               <label class="field__label">Group</label>
               <select v-model="form.group" class="field__input">
-                <option v-for="g in sessions.groups" :key="g.id" :value="g.id">{{ g.name }}</option>
+                <option v-for="g in groupOptions" :key="g.id" :value="g.id">{{ g.label }}</option>
               </select>
             </div>
 
             <div class="field">
               <label class="field__label">Description</label>
               <input v-model="form.description" class="field__input" placeholder="Optional note" />
+            </div>
+          </div>
+
+          <!-- RDP-specific settings -->
+          <div v-if="form.type === 'rdp'" class="rdp-section">
+            <h3 class="rdp-section__title">Remote Desktop Options</h3>
+
+            <div class="form-grid">
+              <div class="field">
+                <label class="field__label">Domain</label>
+                <input v-model="rdp.domain" class="field__input" placeholder="Optional" />
+              </div>
+
+              <div class="field">
+                <label class="field__label">Color Depth</label>
+                <select v-model.number="rdp.colorDepth" class="field__input">
+                  <option :value="15">15 bit</option>
+                  <option :value="16">16 bit</option>
+                  <option :value="24">24 bit</option>
+                  <option :value="32">32 bit</option>
+                </select>
+              </div>
+
+              <div class="field field--span2 rdp-checks">
+                <label class="chk-label">
+                  <input type="checkbox" v-model="rdp.fullScreen" class="anon-checkbox" />
+                  Full screen
+                </label>
+                <label class="chk-label">
+                  <input type="checkbox" v-model="rdp.adminSession" class="anon-checkbox" />
+                  Admin / console session
+                </label>
+                <label class="chk-label">
+                  <input type="checkbox" v-model="rdp.ignoreCertificate" class="anon-checkbox" />
+                  Ignore certificate errors
+                </label>
+              </div>
+
+              <div class="field field--span2 rdp-checks">
+                <label class="chk-label">
+                  <input type="checkbox" v-model="rdp.redirectClipboard" class="anon-checkbox" />
+                  Clipboard
+                </label>
+                <label class="chk-label">
+                  <input type="checkbox" v-model="rdp.redirectDrives" class="anon-checkbox" />
+                  Drives
+                </label>
+                <label class="chk-label">
+                  <input type="checkbox" v-model="rdp.redirectPrinters" class="anon-checkbox" />
+                  Printers
+                </label>
+                <label class="chk-label">
+                  <input type="checkbox" v-model="rdp.redirectAudio" class="anon-checkbox" />
+                  Audio
+                </label>
+              </div>
+
+              <div class="field field--span2">
+                <label class="chk-label">
+                  <input type="checkbox" v-model="rdpUseGateway" class="anon-checkbox" />
+                  Use RD Gateway
+                </label>
+              </div>
+
+              <template v-if="rdpUseGateway">
+                <div class="field field--span2">
+                  <label class="field__label">Gateway Host</label>
+                  <input v-model="rdp.gatewayHost" class="field__input" placeholder="gateway.example.com" />
+                </div>
+                <div class="field">
+                  <label class="field__label">Gateway Port</label>
+                  <input v-model.number="rdp.gatewayPort" class="field__input" type="number" placeholder="443" />
+                </div>
+                <div class="field">
+                  <label class="field__label">Gateway Username</label>
+                  <input v-model="rdp.gatewayUsername" class="field__input" />
+                </div>
+                <div class="field field--span2">
+                  <label class="field__label">Gateway Password</label>
+                  <input v-model="rdp.gatewayPassword" class="field__input" type="password" placeholder="••••••••" />
+                </div>
+              </template>
             </div>
           </div>
         </div>
@@ -143,7 +225,7 @@ import {
   XIcon, PlusCircleIcon, ZapIcon, PencilIcon as EditIcon,
   TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, GlobeIcon,
 } from 'lucide-vue-next'
-import type { SessionType } from '@/types'
+import type { SessionType, SessionGroup, RdpOptions } from '@/types'
 import { SESSION_DEFAULTS } from '@/types'
 import { useUiStore } from '@/stores/ui'
 import { useSessionsStore } from '@/stores/sessions'
@@ -158,6 +240,26 @@ const isEditMode = computed(() => ui.editSessionId !== null)
 const authMode    = ref<'password' | 'key'>('password')
 const ftpAnonymous = ref(true)
 
+function defaultRdp(): Required<RdpOptions> {
+  return {
+    domain: '', fullScreen: false, colorDepth: 32,
+    adminSession: false, ignoreCertificate: false,
+    redirectClipboard: true, redirectDrives: false, redirectPrinters: false, redirectAudio: false,
+    gatewayHost: '', gatewayPort: 443, gatewayUsername: '', gatewayPassword: '',
+  }
+}
+
+const rdp = ref(defaultRdp())
+const rdpUseGateway = ref(false)
+
+function buildGroupOptions(list: SessionGroup[], depth = 0): { id: string; label: string }[] {
+  return list.flatMap(g => [
+    { id: g.id, label: '　'.repeat(depth) + (depth ? '↳ ' : '') + g.name },
+    ...buildGroupOptions(g.children ?? [], depth + 1),
+  ])
+}
+const groupOptions = computed(() => buildGroupOptions(sessions.groups))
+
 const form = ref({
   name: '',
   type: 'ssh' as SessionType,
@@ -166,7 +268,7 @@ const form = ref({
   username: '',
   password: '',
   keyPath: '',
-  group: sessions.groups[0]?.id ?? '',
+  group: ui.presetGroup ?? sessions.groups[0]?.id ?? '',
   description: '',
 })
 
@@ -186,10 +288,15 @@ watch(() => ui.editSessionId, (id) => {
     description: s.description ?? '',
   }
   authMode.value = s.authMode ?? 'password'
+  rdp.value = { ...defaultRdp(), ...s.rdpOptions }
+  rdpUseGateway.value = !!s.rdpOptions?.gatewayHost
 }, { immediate: true })
 
 onMounted(() => {
-  if (!isEditMode.value && ui.presetType) selectType(ui.presetType)
+  if (!isEditMode.value) {
+    if (ui.presetGroup) form.value.group = ui.presetGroup
+    if (ui.presetType) selectType(ui.presetType)
+  }
 })
 
 const sessionTypes = [
@@ -241,6 +348,7 @@ function closeDialog() {
   ui.showNewSession = false
   ui.editSessionId = null
   ui.presetType = null
+  ui.presetGroup = null
 }
 
 function resetForm() {
@@ -250,17 +358,30 @@ function resetForm() {
     group: sessions.groups[0]?.id ?? '', description: '',
   }
   authMode.value = 'password'
+  rdp.value = defaultRdp()
+  rdpUseGateway.value = false
+}
+
+function currentRdpOptions(): RdpOptions | undefined {
+  if (form.value.type !== 'rdp') return undefined
+  return {
+    ...rdp.value,
+    gatewayHost: rdpUseGateway.value ? rdp.value.gatewayHost : undefined,
+    gatewayPort: rdpUseGateway.value ? rdp.value.gatewayPort : undefined,
+    gatewayUsername: rdpUseGateway.value ? rdp.value.gatewayUsername : undefined,
+    gatewayPassword: rdpUseGateway.value ? rdp.value.gatewayPassword : undefined,
+  }
 }
 
 function saveEdit() {
   if (!canSubmit.value || !ui.editSessionId) return
-  sessions.updateSession(ui.editSessionId, { ...form.value, authMode: authMode.value })
+  sessions.updateSession(ui.editSessionId, { ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions() })
   closeDialog()
 }
 
 function saveAndClose() {
   if (!canSubmit.value) return
-  sessions.addSession({ ...form.value, authMode: authMode.value })
+  sessions.addSession({ ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions() })
   closeDialog()
   resetForm()
 }
@@ -268,7 +389,7 @@ function saveAndClose() {
 function saveAndConnect() {
   if (!canSubmit.value) return
   const id = `s${Date.now()}`
-  const session = { ...form.value, id, authMode: authMode.value, status: 'idle' as const }
+  const session = { ...form.value, id, authMode: authMode.value, rdpOptions: currentRdpOptions(), status: 'idle' as const }
   sessions.addSession(session)
   const stored = sessions.allSessions.find(s => s.id === id) ?? session as any
   tabs.open(stored)
@@ -444,6 +565,40 @@ function saveAndConnect() {
   height: 15px;
   accent-color: var(--accent-blue);
   cursor: pointer;
+}
+
+/* RDP section */
+.rdp-section {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rdp-section__title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.rdp-checks {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 14px !important;
+}
+
+.chk-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-primary);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
 }
 
 /* Auth tabs */
