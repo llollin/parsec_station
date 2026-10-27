@@ -6,8 +6,8 @@
       :class="{ 'node__header--renaming': renamingId === group.id }"
       role="button"
       tabindex="0"
-      @click="renamingId === group.id ? null : sessions.toggleGroup(group.id)"
-      @keydown.enter.space.prevent="renamingId === group.id ? null : sessions.toggleGroup(group.id)"
+      @click="toggle"
+      @keydown.enter.space.prevent="toggle"
     >
       <component
         :is="group.expanded ? ChevronDownIcon : ChevronRightIcon"
@@ -33,13 +33,13 @@
         v-else
         class="node__name"
         :class="{ 'node__name--top': depth === 0 }"
-        @dblclick.stop="startRename(group)"
+        @dblclick.stop="!group.virtual && startRename(group)"
       >{{ group.name }}</span>
 
       <span v-if="renamingId !== group.id" class="node__count">{{ totalCount }}</span>
 
       <!-- Hover actions (not shown during rename) -->
-      <div v-if="renamingId !== group.id" class="node__actions">
+      <div v-if="renamingId !== group.id && !group.virtual" class="node__actions">
         <button class="node__action" title="New subfolder" @click.stop="addSubfolder">
           <FolderPlusIcon :size="10" />
         </button>
@@ -91,7 +91,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, nextTick, onMounted } from 'vue'
+import { ref, computed, nextTick, onMounted } from 'vue'
 import {
   ChevronDownIcon, ChevronRightIcon, FolderIcon, StarIcon,
   PlusIcon, PencilIcon, Trash2Icon, FolderPlusIcon,
@@ -109,7 +109,14 @@ const ui = useUiStore()
 function countSessions(g: SessionGroup): number {
   return g.sessions.length + (g.children ?? []).reduce((acc, c) => acc + countSessions(c), 0)
 }
-const totalCount = countSessions(props.group)
+const totalCount = computed(() => countSessions(props.group))
+
+function toggle() {
+  if (renamingId.value === props.group.id) return
+  // Virtual groups (grouping by type) only exist in the view — remember their state there
+  if (props.group.virtual) ui.toggleVirtualGroup(props.group.id)
+  else sessions.toggleGroup(props.group.id)
+}
 
 // ── Rename ──────────────────────────────────────────────────────────────
 const renamingId  = ref<string | null>(null)

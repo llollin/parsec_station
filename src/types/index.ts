@@ -54,6 +54,8 @@ export interface SessionGroup {
   expanded: boolean
   sessions: Session[]
   children?: SessionGroup[]
+  /** Display-only group built by the sidebar (e.g. grouping by type); never stored */
+  virtual?: boolean
 }
 
 export interface Tab {

@@ -1554,6 +1554,27 @@ async fn sessions_save(
     .map_err(|e| e.to_string())?
 }
 
+// ─── Session import / export files ────────────────────────────────────────────
+
+const IMPORT_MAX_BYTES: u64 = 10 * 1024 * 1024;
+
+/// Reads a user-picked import file as raw bytes: MobaXterm files are in the
+/// ANSI code page, so text decoding is left to the frontend.
+#[tauri::command]
+async fn import_read_file(path: String) -> Result<tauri::ipc::Response, String> {
+    let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
+    if size > IMPORT_MAX_BYTES {
+        return Err(format!("File is too large ({} MB)", size / 1024 / 1024));
+    }
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+async fn export_write_file(path: String, contents: String) -> Result<(), String> {
+    std::fs::write(&path, contents).map_err(|e| e.to_string())
+}
+
 // ─── App entry point ──────────────────────────────────────────────────────────
 
 pub fn run() {
@@ -1587,6 +1608,8 @@ pub fn run() {
             rdp_disconnect,
             sessions_load,
             sessions_save,
+            import_read_file,
+            export_write_file,
             sftp_connect,
             sftp_home_dir,
             sftp_list_dir,

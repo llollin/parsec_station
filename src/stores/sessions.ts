@@ -192,6 +192,48 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (s) Object.assign(s, updates)
   }
 
+  function sessionKey(s: Session): string {
+    return [s.type, s.host.trim().toLowerCase(), s.port, s.username ?? ''].join('|')
+  }
+
+  /**
+   * Merges imported groups into the tree. Folders with the same name at the same
+   * level are merged; sessions that already exist (same type, host, port and
+   * user) are skipped, so importing the same file twice adds nothing.
+   */
+  function importGroups(imported: SessionGroup[]): { added: number; duplicates: number } {
+    const known = new Set(allSessions.value.map(sessionKey))
+    let added = 0
+    let duplicates = 0
+    let seq = 0
+
+    function mergeInto(target: SessionGroup[], incoming: SessionGroup) {
+      let group = target.find(g => g.name === incoming.name)
+      const created = !group
+      if (!group) {
+        const id = findGroup(incoming.id) ? `g${Date.now().toString(36)}i${seq++}` : incoming.id
+        group = { id, name: incoming.name, expanded: incoming.expanded, sessions: [], children: [] }
+        target.push(group)
+      }
+      for (const s of incoming.sessions) {
+        const key = sessionKey(s)
+        if (known.has(key)) { duplicates++; continue }
+        known.add(key)
+        group.sessions.push({ ...s, group: group.id, status: 'idle' })
+        added++
+      }
+      if (!group.children) group.children = []
+      for (const child of incoming.children ?? []) mergeInto(group.children, child)
+
+      if (created && !group.sessions.length && !group.children.length) {
+        target.splice(target.indexOf(group), 1)
+      }
+    }
+
+    for (const g of imported) mergeInto(groups.value, g)
+    return { added, duplicates }
+  }
+
   function touchLastConnected(sessionId: string) {
     const s = allSessions.value.find(s => s.id === sessionId)
     if (s) s.lastConnected = new Date().toISOString()
@@ -202,5 +244,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     connectedCount, totalCount, allSessions, allGroups,
     loadFromFile,
     toggleGroup, toggleFavorite, addSession, setSessionStatus, addGroup, renameGroup, removeGroup, removeSession, updateSession, touchLastConnected,
+    importGroups,
   }
 })

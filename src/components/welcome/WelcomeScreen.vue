@@ -102,6 +102,7 @@
           </div>
           <span class="shortcut__label">{{ sc.label }}</span>
         </div>
+        <p class="welcome__shortcuts-hint">Outside a terminal, plain Ctrl+T, Ctrl+W and Ctrl+B work too.</p>
       </div>
     </div>
 
@@ -120,6 +121,7 @@ import { SESSION_LABELS } from '@/types'
 import { useSessionsStore } from '@/stores/sessions'
 import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
+import { HOTKEYS } from '@/composables/useHotkeys'
 
 const sessions = useSessionsStore()
 const tabs     = useTabsStore()
@@ -186,16 +188,7 @@ function typeIcon(type: SessionType) {
 // ── Shortcuts ──────────────────────────────────────────────────────────
 const shortcutsOpen = ref(false)
 
-const shortcuts = [
-  { keys: ['Ctrl', 'T'],          label: 'New session tab'   },
-  { keys: ['Ctrl', 'W'],          label: 'Close active tab'  },
-  { keys: ['Ctrl', 'Tab'],        label: 'Next tab'          },
-  { keys: ['Ctrl', '\\'],         label: 'Split terminal'    },
-  { keys: ['Ctrl', 'Shift', 'F'], label: 'Find in terminal'  },
-  { keys: ['Ctrl', 'K'],          label: 'Quick connect'     },
-  { keys: ['F11'],                label: 'Fullscreen'        },
-  { keys: ['Ctrl', 'B'],          label: 'Toggle sidebar'    },
-]
+const shortcuts = HOTKEYS
 </script>
 
 <style scoped>
@@ -470,6 +463,13 @@ const shortcuts = [
 .shortcut:hover { background: var(--bg-hover); }
 
 .shortcut__keys { display: flex; gap: 3px; flex-shrink: 0; }
+
+.welcome__shortcuts-hint {
+  grid-column: 1 / -1;
+  padding: 6px 8px 0;
+  font-size: 11px;
+  color: var(--text-muted);
+}
 
 kbd {
   display: inline-flex;

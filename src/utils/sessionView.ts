@@ -1,0 +1,80 @@
+import type { Session, SessionGroup, SessionType } from '@/types'
+import { SESSION_LABELS } from '@/types'
+
+export type SessionSort    = 'manual' | 'name' | 'recent' | 'host'
+export type SessionGroupBy = 'folders' | 'type' | 'none'
+
+export const SORT_OPTIONS: { value: SessionSort; label: string }[] = [
+  { value: 'manual', label: 'Manual order' },
+  { value: 'name',   label: 'Name' },
+  { value: 'recent', label: 'Recently used' },
+  { value: 'host',   label: 'Host' },
+]
+
+export const GROUP_OPTIONS: { value: SessionGroupBy; label: string }[] = [
+  { value: 'folders', label: 'Folders' },
+  { value: 'type',    label: 'Connection type' },
+  { value: 'none',    label: 'No grouping' },
+]
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
+export function sortSessions(list: Session[], mode: SessionSort): Session[] {
+  if (mode === 'manual') return list
+  const sorted = [...list]
+  if (mode === 'name') sorted.sort((a, b) => collator.compare(a.name, b.name))
+  if (mode === 'host') sorted.sort((a, b) => collator.compare(a.host, b.host) || a.port - b.port)
+  if (mode === 'recent') {
+    // Never-used sessions go last, alphabetically
+    sorted.sort((a, b) =>
+      (b.lastConnected ?? '').localeCompare(a.lastConnected ?? '') || collator.compare(a.name, b.name))
+  }
+  return sorted
+}
+
+function sortFolders(groups: SessionGroup[], mode: SessionSort): SessionGroup[] {
+  const mapped = groups.map(g => ({
+    ...g,
+    sessions: sortSessions(g.sessions, mode),
+    children: sortFolders(g.children ?? [], mode),
+  }))
+  if (mode !== 'name') return mapped
+  // Favorites stays on top
+  return mapped.sort((a, b) =>
+    Number(b.id === 'favorites') - Number(a.id === 'favorites') || collator.compare(a.name, b.name))
+}
+
+function flatten(groups: SessionGroup[]): Session[] {
+  return groups.flatMap(g => [...g.sessions, ...flatten(g.children ?? [])])
+}
+
+/**
+ * Shapes the (already search-filtered) session tree for display. The stored
+ * tree is never changed: "type" grouping builds virtual read-only groups.
+ */
+export function arrangeSessions(
+  groups: SessionGroup[],
+  sort: SessionSort,
+  groupBy: SessionGroupBy,
+  collapsedVirtual: string[],
+): { groups: SessionGroup[]; flat: Session[] | null } {
+  if (groupBy === 'none') return { groups: [], flat: sortSessions(flatten(groups), sort) }
+  if (groupBy === 'folders') return { groups: sortFolders(groups, sort), flat: null }
+
+  const byType = new Map<SessionType, Session[]>()
+  for (const s of flatten(groups)) {
+    if (!byType.has(s.type)) byType.set(s.type, [])
+    byType.get(s.type)!.push(s)
+  }
+  const virtual = (Object.keys(SESSION_LABELS) as SessionType[])
+    .filter(t => byType.has(t))
+    .map((t): SessionGroup => ({
+      id: `type:${t}`,
+      name: SESSION_LABELS[t],
+      expanded: !collapsedVirtual.includes(`type:${t}`),
+      sessions: sortSessions(byType.get(t)!, sort),
+      children: [],
+      virtual: true,
+    }))
+  return { groups: virtual, flat: null }
+}

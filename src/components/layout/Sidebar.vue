@@ -4,16 +4,42 @@
     <div class="sidebar__header">
       <span class="sidebar__title">{{ panelTitle }}</span>
       <div class="sidebar__header-actions">
-        <button class="sidebar__icon-btn" title="Sort" v-if="ui.activePanel === 'sessions'">
-          <ArrowUpDownIcon :size="13" />
-        </button>
-        <button class="sidebar__icon-btn" title="Group by" v-if="ui.activePanel === 'sessions'">
-          <LayersIcon :size="13" />
-        </button>
+        <template v-if="ui.activePanel === 'sessions'">
+          <button
+            class="sidebar__icon-btn"
+            :class="{ 'sidebar__icon-btn--on': ui.sessionSort !== 'manual' || openMenu === 'sort' }"
+            :title="`Sort: ${currentLabel(SORT_OPTIONS, ui.sessionSort)}`"
+            @click.stop="toggleMenu('sort')"
+          >
+            <ArrowUpDownIcon :size="13" />
+          </button>
+          <button
+            class="sidebar__icon-btn"
+            :class="{ 'sidebar__icon-btn--on': ui.sessionGroupBy !== 'folders' || openMenu === 'group' }"
+            :title="`Group by: ${currentLabel(GROUP_OPTIONS, ui.sessionGroupBy)}`"
+            @click.stop="toggleMenu('group')"
+          >
+            <LayersIcon :size="13" />
+          </button>
+        </template>
         <button class="sidebar__icon-btn" @click="ui.toggleSidebar" title="Close panel">
           <PanelLeftCloseIcon :size="13" />
         </button>
       </div>
+    </div>
+
+    <!-- Sort / group menu -->
+    <div v-if="openMenu" class="sidebar__menu" @click.stop>
+      <div class="sidebar__menu-title">{{ openMenu === 'sort' ? 'Sort by' : 'Group by' }}</div>
+      <button
+        v-for="opt in (openMenu === 'sort' ? SORT_OPTIONS : GROUP_OPTIONS)"
+        :key="opt.value"
+        class="sidebar__menu-item"
+        @click="pick(opt.value)"
+      >
+        <CheckIcon :size="12" class="sidebar__menu-check" :class="{ 'sidebar__menu-check--on': isPicked(opt.value) }" />
+        {{ opt.label }}
+      </button>
     </div>
 
     <!-- Panel content -->
@@ -42,31 +68,20 @@
         <RemoteBrowser class="sftp-panel__browser" />
       </div>
 
-      <div v-else-if="ui.activePanel === 'macros'" class="sidebar__placeholder">
-        <ZapIcon :size="32" />
-        <p>No macros yet.<br />
-          <button class="sidebar__link">Create one</button>
-        </p>
-      </div>
-
-      <div v-else-if="ui.activePanel === 'monitor'" class="sidebar__placeholder">
-        <ActivityIcon :size="32" />
-        <p>Connect to a session<br />to see live metrics</p>
-      </div>
     </div>
   </aside>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import {
-  ArrowUpDownIcon, LayersIcon, PanelLeftCloseIcon,
-  ZapIcon, ActivityIcon,
+  ArrowUpDownIcon, LayersIcon, PanelLeftCloseIcon, CheckIcon,
 } from 'lucide-vue-next'
 import SessionTree from '@/components/sessions/SessionTree.vue'
 import RemoteBrowser from '@/components/sftp/RemoteBrowser.vue'
 import { useUiStore } from '@/stores/ui'
 import { useTabsStore } from '@/stores/tabs'
+import { SORT_OPTIONS, GROUP_OPTIONS, type SessionSort, type SessionGroupBy } from '@/utils/sessionView'
 
 const ui = useUiStore()
 const tabs = useTabsStore()
@@ -76,9 +91,32 @@ const fileManagerTabs = computed(() => tabs.tabs.filter(t => t.type === 'sftp' |
 const panelTitle = computed(() => ({
   sessions: 'Sessions',
   sftp: 'File Manager',
-  macros: 'Macros',
-  monitor: 'Monitor',
 }[ui.activePanel]))
+
+// ── Sort / group menu ─────────────────────────────────────────────────────
+const openMenu = ref<'sort' | 'group' | null>(null)
+
+function toggleMenu(menu: 'sort' | 'group') {
+  openMenu.value = openMenu.value === menu ? null : menu
+}
+
+function currentLabel(options: { value: string; label: string }[], value: string) {
+  return options.find(o => o.value === value)?.label ?? value
+}
+
+function isPicked(value: string) {
+  return openMenu.value === 'sort' ? ui.sessionSort === value : ui.sessionGroupBy === value
+}
+
+function pick(value: string) {
+  if (openMenu.value === 'sort') ui.sessionSort = value as SessionSort
+  else ui.sessionGroupBy = value as SessionGroupBy
+  openMenu.value = null
+}
+
+function closeMenu() { openMenu.value = null }
+onMounted(() => window.addEventListener('click', closeMenu))
+onUnmounted(() => window.removeEventListener('click', closeMenu))
 </script>
 
 <style scoped>
@@ -89,6 +127,7 @@ const panelTitle = computed(() => ({
   border-right: 1px solid var(--border-subtle);
   flex-shrink: 0;
   overflow: hidden;
+  position: relative;
   animation: slide-in-left var(--ease-normal);
 }
 
@@ -127,6 +166,7 @@ const panelTitle = computed(() => ({
   transition: color var(--ease-fast), background var(--ease-fast);
 }
 .sidebar__icon-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
+.sidebar__icon-btn--on { color: var(--accent-blue); }
 
 .sidebar__content {
   flex: 1;
@@ -135,29 +175,43 @@ const panelTitle = computed(() => ({
   flex-direction: column;
 }
 
-.sidebar__placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  height: 100%;
+/* Sort / group menu */
+.sidebar__menu {
+  position: absolute;
+  top: 34px;
+  right: 8px;
+  z-index: 20;
+  min-width: 170px;
+  padding: 4px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-sm);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+  animation: fade-in var(--ease-fast);
+}
+.sidebar__menu-title {
+  padding: 4px 8px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
   color: var(--text-muted);
-  font-size: 12px;
-  text-align: center;
-  line-height: 1.7;
 }
-
-.sidebar__link {
-  color: var(--accent-blue);
-  background: none;
-  border: none;
+.sidebar__menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--r-xs);
   font-size: 12px;
-  cursor: pointer;
-  padding: 0;
-  text-decoration: underline;
+  color: var(--text-primary);
+  text-align: left;
 }
-.sidebar__link:hover { opacity: .8; }
+.sidebar__menu-item:hover { background: var(--bg-hover); }
+.sidebar__menu-check { visibility: hidden; color: var(--accent-blue); }
+.sidebar__menu-check--on { visibility: visible; }
 
 /* SFTP panel */
 .sftp-panel {

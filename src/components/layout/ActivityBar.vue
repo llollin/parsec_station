@@ -7,41 +7,29 @@
         class="actbar__btn"
         :class="{ 'actbar__btn--active': ui.activePanel === item.id && ui.sidebarOpen }"
         :title="item.label"
-        @click="ui.setPanel(item.id as any)"
+        @click="ui.setPanel(item.id)"
       >
         <component :is="item.icon" :size="18" />
         <span v-if="item.badge" class="actbar__badge">{{ item.badge }}</span>
       </button>
     </div>
 
-    <div class="actbar__bottom">
-      <button class="actbar__btn" title="Settings">
-        <SettingsIcon :size="18" />
-      </button>
-      <button class="actbar__btn" title="Help & Feedback">
-        <HelpCircleIcon :size="18" />
-      </button>
-    </div>
   </aside>
 </template>
 
 <script setup lang="ts">
-import {
-  ServerIcon, FolderOpenIcon, ZapIcon,
-  ActivityIcon, SettingsIcon, HelpCircleIcon,
-} from 'lucide-vue-next'
-import { useUiStore } from '@/stores/ui'
+import { computed } from 'vue'
+import { ServerIcon, FolderOpenIcon } from 'lucide-vue-next'
+import { useUiStore, type ActivityPanel } from '@/stores/ui'
 import { useSessionsStore } from '@/stores/sessions'
 
 const ui = useUiStore()
 const sessions = useSessionsStore()
 
-const topItems = [
+const topItems = computed<{ id: ActivityPanel; label: string; icon: any; badge: number | null }[]>(() => [
   { id: 'sessions', label: 'Sessions',     icon: ServerIcon,     badge: sessions.connectedCount || null },
   { id: 'sftp',     label: 'File Manager', icon: FolderOpenIcon, badge: null },
-  { id: 'macros',   label: 'Macros',       icon: ZapIcon,        badge: null },
-  { id: 'monitor',  label: 'Monitor',      icon: ActivityIcon,   badge: null },
-]
+])
 </script>
 
 <style scoped>

@@ -1,8 +1,19 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import type { SessionType } from '@/types'
+import type { SessionSort, SessionGroupBy } from '@/utils/sessionView'
 
-export type ActivityPanel = 'sessions' | 'sftp' | 'macros' | 'monitor'
+export type ActivityPanel = 'sessions' | 'sftp'
+
+const VIEW_PREFS_KEY = 'parsec.sessionView'
+
+function loadViewPrefs(): { sort?: SessionSort; groupBy?: SessionGroupBy; collapsed?: string[] } {
+  try {
+    return JSON.parse(localStorage.getItem(VIEW_PREFS_KEY) ?? '{}') ?? {}
+  } catch {
+    return {}
+  }
+}
 
 export const useUiStore = defineStore('ui', () => {
   const sidebarOpen    = ref(true)
@@ -14,6 +25,26 @@ export const useUiStore = defineStore('ui', () => {
   const presetType     = ref<SessionType | null>(null)
   const presetGroup    = ref<string | null>(null)
   const pendingRenameGroupId = ref<string | null>(null)
+
+  // Session list view preferences (remembered per machine)
+  const prefs = loadViewPrefs()
+  const sessionSort      = ref<SessionSort>(prefs.sort ?? 'manual')
+  const sessionGroupBy   = ref<SessionGroupBy>(prefs.groupBy ?? 'folders')
+  const collapsedVirtual = ref<string[]>(prefs.collapsed ?? [])
+
+  watch([sessionSort, sessionGroupBy, collapsedVirtual], () => {
+    try {
+      localStorage.setItem(VIEW_PREFS_KEY, JSON.stringify({
+        sort: sessionSort.value, groupBy: sessionGroupBy.value, collapsed: collapsedVirtual.value,
+      }))
+    } catch { /* storage unavailable — preferences just won't persist */ }
+  }, { deep: true })
+
+  function toggleVirtualGroup(id: string) {
+    const i = collapsedVirtual.value.indexOf(id)
+    if (i === -1) collapsedVirtual.value.push(id)
+    else collapsedVirtual.value.splice(i, 1)
+  }
 
   function toggleSidebar() { sidebarOpen.value = !sidebarOpen.value }
   function setPanel(p: ActivityPanel) {
@@ -38,6 +69,7 @@ export const useUiStore = defineStore('ui', () => {
 
   return {
     sidebarOpen, activePanel, showNewSession, showFilePanel, sidebarWidth, editSessionId, presetType, presetGroup, pendingRenameGroupId,
-    toggleSidebar, setPanel, openEditSession, openNewSession,
+    sessionSort, sessionGroupBy, collapsedVirtual,
+    toggleSidebar, setPanel, openEditSession, openNewSession, toggleVirtualGroup,
   }
 })

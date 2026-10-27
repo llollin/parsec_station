@@ -10,9 +10,6 @@
         </svg>
         <span class="titlebar__name">Parsec</span>
       </div>
-      <nav class="titlebar__menu">
-        <button v-for="item in menu" :key="item" class="titlebar__menu-btn">{{ item }}</button>
-      </nav>
     </div>
 
     <div class="titlebar__drag-region" />
@@ -37,7 +34,6 @@ import { ZapIcon, MinusIcon, SquareIcon, XIcon } from 'lucide-vue-next'
 import { useUiStore } from '@/stores/ui'
 
 const ui = useUiStore()
-const menu = ['File', 'View', 'Session', 'Tools', 'Help']
 
 const isTauri = '__TAURI_INTERNALS__' in window
 
@@ -99,24 +95,7 @@ async function winClose() {
   letter-spacing: .03em;
 }
 
-.titlebar__menu {
-  display: flex;
-  align-items: center;
-  margin-left: 8px;
-}
 
-.titlebar__menu-btn {
-  height: 24px;
-  padding: 0 9px;
-  border-radius: var(--r-xs);
-  font-size: 12px;
-  color: var(--text-secondary);
-  transition: color var(--ease-fast), background var(--ease-fast);
-}
-.titlebar__menu-btn:hover {
-  color: var(--text-primary);
-  background: var(--bg-hover);
-}
 
 .titlebar__drag-region { flex: 1; }
 

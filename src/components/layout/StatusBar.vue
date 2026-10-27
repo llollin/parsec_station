@@ -35,15 +35,6 @@
       </div>
 
       <div class="statusbar__item">
-        <GlobeIcon :size="11" />
-        <span>LF</span>
-      </div>
-
-      <div class="statusbar__item statusbar__item--bell" :class="{ 'statusbar__item--active': bellEnabled }">
-        <BellIcon :size="11" />
-      </div>
-
-      <div class="statusbar__item">
         <span>{{ sessions.totalCount }} sessions</span>
       </div>
     </div>
@@ -53,7 +44,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { ServerIcon, ActivityIcon, GlobeIcon, BellIcon } from 'lucide-vue-next'
+import { ServerIcon, ActivityIcon } from 'lucide-vue-next'
 import { SESSION_LABELS } from '@/types'
 import { useSessionsStore } from '@/stores/sessions'
 import { useTabsStore } from '@/stores/tabs'
@@ -68,7 +59,6 @@ const hasTauri = '__TAURI_INTERNALS__' in window
 
 const activeTab = computed(() => tabs.activeTab)
 const latency = ref<number | null>(null)
-const bellEnabled = ref(true)
 
 // Latency is an SSH-level ping over the tab's own connection, so only SSH-based tabs have it
 const pingable = computed(() =>
@@ -164,8 +154,6 @@ onUnmounted(stopPing)
 }
 
 .statusbar__item--encoding { font-family: var(--font-mono); font-size: 10px; }
-.statusbar__item--bell { opacity: .7; }
-.statusbar__item--active { opacity: 1; }
 
 .mono { font-family: var(--font-mono); font-size: 10px; }
 </style>

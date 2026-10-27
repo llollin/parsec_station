@@ -14,6 +14,9 @@
         <button class="term-btn" title="Paste (Ctrl+V)" @click="paste">
           <ClipboardIcon :size="13" />
         </button>
+        <button class="term-btn" :class="{ 'term-btn--active': searchOpen }" title="Find (Ctrl+Shift+F)" @click="toggleSearch">
+          <SearchIcon :size="13" />
+        </button>
         <button class="term-btn" title="Clear terminal" @click="clearTerminal">
           <EraserIcon :size="13" />
         </button>
@@ -41,6 +44,34 @@
 
     <!-- Content -->
     <div class="term-content" ref="contentEl">
+      <!-- Find bar -->
+      <div v-if="searchOpen" class="term-search">
+        <SearchIcon :size="12" class="term-search__icon" />
+        <input
+          ref="searchInput"
+          v-model="searchQuery"
+          class="term-search__input"
+          placeholder="Find"
+          spellcheck="false"
+          @input="findNext(true)"
+          @keydown.enter.exact.prevent="findNext()"
+          @keydown.shift.enter.prevent="findPrevious"
+          @keydown.escape.prevent="closeSearch"
+        />
+        <span class="term-search__count" :class="{ 'term-search__count--none': searchQuery && !searchResults.total }">
+          {{ searchQuery ? (searchResults.total ? `${searchResults.index + 1}/${searchResults.total}` : 'No results') : '' }}
+        </span>
+        <button
+          class="term-search__btn"
+          :class="{ 'term-search__btn--on': searchCase }"
+          title="Match case"
+          @click="searchCase = !searchCase; findNext(true)"
+        >Aa</button>
+        <button class="term-search__btn" title="Previous (Shift+Enter)" @click="findPrevious"><ChevronUpIcon :size="13" /></button>
+        <button class="term-search__btn" title="Next (Enter)" @click="findNext()"><ChevronDownIcon :size="13" /></button>
+        <button class="term-search__btn" title="Close (Esc)" @click="closeSearch"><XIcon :size="13" /></button>
+      </div>
+
       <!-- xterm.js container — always mounted so the Terminal instance persists -->
       <div
         ref="termEl"
@@ -122,10 +153,11 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
+import { SearchAddon, type ISearchOptions } from '@xterm/addon-search'
 import {
   CopyIcon, ClipboardIcon, MinusSquareIcon, PlusSquareIcon,
   UnplugIcon, AlertCircleIcon, RefreshCwIcon, EraserIcon,
-  KeyIcon, LogInIcon,
+  KeyIcon, LogInIcon, SearchIcon, ChevronUpIcon, ChevronDownIcon, XIcon,
 } from 'lucide-vue-next'
 import type { Tab } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
@@ -170,6 +202,7 @@ const kbdAnswers = ref<string[]>([])
 
 let term: Terminal | null = null
 let fitAddon: FitAddon | null = null
+let searchAddon: SearchAddon | null = null
 let resizeObserver: ResizeObserver | null = null
 
 // Tauri event unlisten functions
@@ -246,6 +279,11 @@ function createTerminal() {
   fitAddon = new FitAddon()
   term.loadAddon(fitAddon)
   term.loadAddon(new WebLinksAddon())
+  searchAddon = new SearchAddon()
+  term.loadAddon(searchAddon)
+  searchAddon.onDidChangeResults(({ resultIndex, resultCount }) => {
+    searchResults.value = { index: resultIndex, total: resultCount }
+  })
   term.open(termEl.value)
   fitAddon.fit()
 
@@ -359,6 +397,76 @@ async function disconnect() {
   tabs.close(props.tab.id)
 }
 
+// ── Find in terminal ────────────────────────────────────────────────────────
+
+const searchOpen    = ref(false)
+const searchQuery   = ref('')
+const searchCase    = ref(false)
+const searchResults = ref({ index: -1, total: 0 })
+const searchInput   = ref<HTMLInputElement>()
+
+function searchOptions(incremental = false): ISearchOptions {
+  return {
+    caseSensitive: searchCase.value,
+    incremental,
+    // Decorations are required for onDidChangeResults (match counter)
+    decorations: {
+      matchBackground: '#4d3d12',
+      matchBorder: '#9e7616',
+      matchOverviewRuler: '#d29922',
+      activeMatchBackground: '#d29922',
+      activeMatchBorder: '#f0b72f',
+      activeMatchColorOverviewRuler: '#f0b72f',
+    },
+  }
+}
+
+function findNext(incremental = false) {
+  if (!searchAddon) return
+  if (!searchQuery.value) {
+    searchAddon.clearDecorations()
+    searchResults.value = { index: -1, total: 0 }
+    return
+  }
+  searchAddon.findNext(searchQuery.value, searchOptions(incremental))
+}
+
+function findPrevious() {
+  if (searchAddon && searchQuery.value) searchAddon.findPrevious(searchQuery.value, searchOptions())
+}
+
+function openSearch() {
+  searchOpen.value = true
+  // Prefill with the terminal selection, like most editors do
+  const sel = term?.getSelection()
+  if (sel && !sel.includes('\n')) searchQuery.value = sel
+  nextTick(() => {
+    searchInput.value?.focus()
+    searchInput.value?.select()
+    if (searchQuery.value) findNext(true)
+  })
+}
+
+function closeSearch() {
+  searchOpen.value = false
+  searchAddon?.clearDecorations()
+  searchResults.value = { index: -1, total: 0 }
+  term?.focus()
+}
+
+function toggleSearch() {
+  searchOpen.value ? closeSearch() : openSearch()
+}
+
+// Capture phase: xterm would otherwise swallow the keystroke
+function onFindHotkey(e: KeyboardEvent) {
+  if (!props.tab.isActive || !e.ctrlKey || !e.shiftKey || e.altKey) return
+  if (e.code !== 'KeyF') return // physical key — works in any keyboard layout
+  e.preventDefault()
+  e.stopPropagation()
+  openSearch()
+}
+
 // ── Toolbar actions ─────────────────────────────────────────────────────────
 
 function copySelection() {
@@ -388,6 +496,7 @@ function changeFontSize(delta: number) {
 // ── Lifecycle ───────────────────────────────────────────────────────────────
 
 onMounted(async () => {
+  window.addEventListener('keydown', onFindHotkey, true)
   if (isTauri) {
     createTerminal()
     await connect()
@@ -398,6 +507,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('keydown', onFindHotkey, true)
   resizeObserver?.disconnect()
   cleanupListeners()
   invoke(transport.disconnect, { tabId: props.tab.id }).catch(() => {})
@@ -428,6 +538,57 @@ watch(
   position: absolute;
   inset: 0;
 }
+
+/* Find bar */
+.term-search {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-sm);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
+}
+.term-search__icon { color: var(--text-muted); margin: 0 2px; }
+.term-search__input {
+  width: 180px;
+  height: 24px;
+  padding: 0 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-xs);
+  font-size: 12px;
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+}
+.term-search__input:focus { outline: none; border-color: var(--accent-blue); }
+.term-search__count {
+  min-width: 58px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.term-search__count--none { color: var(--color-danger); }
+.term-search__btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: var(--r-xs);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.term-search__btn:hover { color: var(--text-primary); background: var(--bg-hover); }
+.term-search__btn--on { color: var(--accent-blue); background: var(--accent-blue-glow, var(--bg-hover)); }
 
 /* Toolbar */
 .term-toolbar {
@@ -499,6 +660,7 @@ watch(
 }
 .term-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
 .term-btn--danger:hover { color: var(--color-danger); }
+.term-btn--active { color: var(--accent-blue); }
 
 /* Content area */
 .term-content {

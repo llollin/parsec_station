@@ -17,18 +17,34 @@
 
     <!-- Groups -->
     <div class="tree__body">
-      <SessionGroupNode
-        v-for="group in sessions.filteredGroups"
-        :key="group.id"
-        :group="group"
-        :depth="0"
-      />
+      <template v-if="view.flat">
+        <SessionItem
+          v-for="session in view.flat"
+          :key="session.id"
+          :session="session"
+          :style="{ '--depth': 0 }"
+        />
+      </template>
+      <template v-else>
+        <SessionGroupNode
+          v-for="group in view.groups"
+          :key="group.id"
+          :group="group"
+          :depth="0"
+        />
+      </template>
 
       <!-- Empty state -->
-      <div v-if="sessions.filteredGroups.length === 0" class="tree__empty">
+      <div v-if="isEmpty" class="tree__empty">
         <SearchIcon :size="24" />
-        <p>No sessions match<br /><strong>{{ sessions.searchQuery }}</strong></p>
+        <p v-if="sessions.searchQuery">No sessions match<br /><strong>{{ sessions.searchQuery }}</strong></p>
+        <p v-else>No sessions yet</p>
       </div>
+    </div>
+
+    <!-- Import / export result -->
+    <div v-if="ioMessage" class="tree__message" :class="{ 'tree__message--error': ioError }" @click="ioMessage = ''">
+      {{ ioMessage }}
     </div>
 
     <!-- Footer -->
@@ -40,26 +56,110 @@
       <button class="tree__add-folder-btn" title="New group" @click="addNewGroup">
         <FolderPlusIcon :size="13" />
       </button>
-      <button class="tree__import-btn" title="Import sessions">
+      <button class="tree__import-btn" title="Import sessions (Parsec JSON, MobaXterm)" :disabled="ioBusy" @click="importSessions">
         <DownloadIcon :size="13" />
+      </button>
+      <button class="tree__import-btn" title="Export sessions (without passwords)" :disabled="ioBusy" @click="exportToFile">
+        <UploadIcon :size="13" />
       </button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { SearchIcon, XIcon, PlusIcon, DownloadIcon, FolderPlusIcon } from 'lucide-vue-next'
+import { ref, computed } from 'vue'
+import { SearchIcon, XIcon, PlusIcon, DownloadIcon, UploadIcon, FolderPlusIcon } from 'lucide-vue-next'
 import SessionGroupNode from './SessionGroupNode.vue'
+import SessionItem from './SessionItem.vue'
 import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
+import { arrangeSessions } from '@/utils/sessionView'
+import { exportSessions, decodeImportFile, parseImport } from '@/utils/sessionsIo'
 
 const sessions = useSessionsStore()
 const ui = useUiStore()
+
+const view = computed(() =>
+  arrangeSessions(sessions.filteredGroups, ui.sessionSort, ui.sessionGroupBy, ui.collapsedVirtual))
+
+const isEmpty = computed(() => (view.value.flat ? !view.value.flat.length : !view.value.groups.length))
 
 // ── New group ─────────────────────────────────────────────────────────────
 function addNewGroup() {
   const id = sessions.addGroup('New Group')
   ui.pendingRenameGroupId = id
+}
+
+// ── Import / export ───────────────────────────────────────────────────────
+const isTauri   = '__TAURI_INTERNALS__' in window
+const ioBusy    = ref(false)
+const ioMessage = ref('')
+const ioError   = ref(false)
+let messageTimer: ReturnType<typeof setTimeout> | null = null
+
+function showMessage(text: string, error = false) {
+  ioMessage.value = text
+  ioError.value = error
+  if (messageTimer) clearTimeout(messageTimer)
+  messageTimer = setTimeout(() => { ioMessage.value = '' }, error ? 12000 : 8000)
+}
+
+function plural(n: number, word: string) {
+  return `${n} ${word}${n === 1 ? '' : 's'}`
+}
+
+async function importSessions() {
+  if (!isTauri || ioBusy.value) return
+  const { open } = await import('@tauri-apps/plugin-dialog')
+  const path = await open({
+    title: 'Import sessions',
+    multiple: false,
+    directory: false,
+    filters: [
+      { name: 'Sessions (Parsec, MobaXterm)', extensions: ['json', 'mxtsessions', 'ini'] },
+      { name: 'All Files', extensions: ['*'] },
+    ],
+  })
+  if (!path) return
+
+  ioBusy.value = true
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const bytes = await invoke<ArrayBuffer>('import_read_file', { path })
+    const { groups, skipped } = parseImport(decodeImportFile(bytes))
+    const { added, duplicates } = sessions.importGroups(groups)
+
+    const parts = [`Imported ${plural(added, 'session')}`]
+    if (duplicates) parts.push(`${duplicates} already existed`)
+    if (skipped.length) parts.push(`${skipped.length} skipped (${skipped.slice(0, 3).join('; ')}${skipped.length > 3 ? '; …' : ''})`)
+    showMessage(parts.join(' · '), added === 0 && skipped.length > 0)
+  } catch (e) {
+    showMessage(`Import failed: ${e instanceof Error ? e.message : e}`, true)
+  } finally {
+    ioBusy.value = false
+  }
+}
+
+async function exportToFile() {
+  if (!isTauri || ioBusy.value) return
+  const { save } = await import('@tauri-apps/plugin-dialog')
+  const path = await save({
+    title: 'Export sessions',
+    defaultPath: 'parsec-sessions.json',
+    filters: [{ name: 'Parsec sessions', extensions: ['json'] }],
+  })
+  if (!path) return
+
+  ioBusy.value = true
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('export_write_file', { path, contents: exportSessions(sessions.groups) })
+    showMessage(`Exported ${plural(sessions.totalCount, 'session')}. Passwords are not included.`)
+  } catch (e) {
+    showMessage(`Export failed: ${e instanceof Error ? e.message : e}`, true)
+  } finally {
+    ioBusy.value = false
+  }
 }
 </script>
 
@@ -186,5 +286,21 @@ function addNewGroup() {
   border: 1px solid var(--border-default);
   transition: background var(--ease-fast), color var(--ease-fast);
 }
-.tree__import-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
+.tree__import-btn:hover:not(:disabled) { color: var(--text-primary); background: var(--bg-hover); }
+.tree__import-btn:disabled { opacity: .5; cursor: progress; }
+
+/* Import / export result */
+.tree__message {
+  margin: 0 8px 6px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  cursor: pointer;
+  word-break: break-word;
+}
+.tree__message--error { color: var(--color-danger); border-color: var(--color-danger); }
 </style>

@@ -34,21 +34,13 @@
       </button>
     </div>
 
-    <div class="tabbar__actions">
-      <button class="tabbar__split-btn" title="Split pane horizontal">
-        <PanelBottomIcon :size="14" />
-      </button>
-      <button class="tabbar__split-btn" title="Split pane vertical">
-        <PanelRightIcon :size="14" />
-      </button>
-    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue'
 import {
-  XIcon, PlusIcon, PanelBottomIcon, PanelRightIcon,
+  XIcon, PlusIcon,
   TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon,
 } from 'lucide-vue-next'
 import type { SessionType } from '@/types'
@@ -173,17 +165,7 @@ function typeIcon(type: SessionType) {
 .tabbar__tab-close:hover { background: var(--bg-elevated); color: var(--text-primary); }
 
 /* Actions area */
-.tabbar__actions {
-  display: flex;
-  align-items: center;
-  gap: 1px;
-  padding: 0 6px;
-  border-left: 1px solid var(--border-subtle);
-  flex-shrink: 0;
-}
-
-.tabbar__new-btn,
-.tabbar__split-btn {
+.tabbar__new-btn {
   width: 26px;
   height: 26px;
   display: flex;
@@ -193,8 +175,7 @@ function typeIcon(type: SessionType) {
   color: var(--text-muted);
   transition: color var(--ease-fast), background var(--ease-fast);
 }
-.tabbar__new-btn:hover,
-.tabbar__split-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
+.tabbar__new-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
 
 /* New-session button sits right after the last tab */
 .tabbar__tabs .tabbar__new-btn {

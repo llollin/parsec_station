@@ -13,11 +13,24 @@ export const useTabsStore = defineStore('tabs', () => {
     tabs.value.forEach(t => { t.isActive = t.id === tabId })
   }
 
+  /** Activates the tab `delta` positions away from the active one, wrapping around. */
+  function activateRelative(delta: number) {
+    const n = tabs.value.length
+    if (n < 2) return
+    const idx = tabs.value.findIndex(t => t.isActive)
+    activate(tabs.value[(idx + delta + n) % n].id)
+  }
+
   function close(tabId: string) {
     const idx = tabs.value.findIndex(t => t.id === tabId)
     if (idx === -1) return
-    const wasActive = tabs.value[idx].isActive
+    const { isActive: wasActive, sessionId } = tabs.value[idx]
     tabs.value.splice(idx, 1)
+    // Closing the tab tears the connection down (the view unmounts) — reflect that
+    // in the session list, however the tab was closed (×, hotkey, toolbar)
+    if (!tabs.value.some(t => t.sessionId === sessionId)) {
+      useSessionsStore().setSessionStatus(sessionId, 'idle')
+    }
     if (wasActive && tabs.value.length > 0) {
       tabs.value[Math.min(idx, tabs.value.length - 1)].isActive = true
     }
@@ -76,5 +89,5 @@ export const useTabsStore = defineStore('tabs', () => {
     if (tab) tab.status = status
   }
 
-  return { tabs, activeTab, hasWelcome, activate, close, open, openQuick, setStatus }
+  return { tabs, activeTab, hasWelcome, activate, activateRelative, close, open, openQuick, setStatus }
 })
