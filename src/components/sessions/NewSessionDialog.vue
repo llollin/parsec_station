@@ -33,9 +33,12 @@
                   <component :is="t.icon" :size="18" />
                 </div>
                 <span class="type-card__label">{{ t.label }}</span>
-                <span class="type-card__port">:{{ SESSION_DEFAULTS[t.type] }}</span>
+                <span class="type-card__port">{{ t.type === 'serial' ? 'COM' : ':' + SESSION_DEFAULTS[t.type] }}</span>
               </button>
             </div>
+            <p v-if="form.type === 'vnc'" class="field__note">
+              The built-in VNC viewer isn't implemented yet — the session can be saved, but not opened.
+            </p>
           </div>
 
           <!-- Two-column form -->
@@ -45,20 +48,46 @@
               <input v-model="form.name" class="field__input" placeholder="e.g. prod-web-01" />
             </div>
 
-            <div class="field field--span2">
-              <label class="field__label">Host / IP Address <span class="field__required">*</span></label>
-              <input v-model="form.host" class="field__input" placeholder="192.168.1.1 or hostname.example.com" />
-            </div>
+            <template v-if="isSerial">
+              <div class="field">
+                <label class="field__label">Serial Port <span class="field__required">*</span></label>
+                <div class="file-input">
+                  <input v-model="form.host" class="field__input" list="serial-port-list" :placeholder="serialPlaceholder" />
+                  <button class="file-input__browse" title="Rescan serial ports" @click="loadSerialPorts">
+                    <RefreshCwIcon :size="12" :class="{ spin: serialPortsLoading }" />
+                  </button>
+                </div>
+                <datalist id="serial-port-list">
+                  <option v-for="p in serialPorts" :key="p.name" :value="p.name">{{ p.description }}</option>
+                </datalist>
+                <span v-if="serialPortsError" class="field__error">{{ serialPortsError }}</span>
+              </div>
 
-            <div class="field">
-              <label class="field__label">Port</label>
-              <input v-model.number="form.port" class="field__input" type="number" />
-            </div>
+              <div class="field">
+                <label class="field__label">Baud Rate</label>
+                <input v-model.number="form.port" class="field__input" type="number" min="1" list="baud-rate-list" />
+                <datalist id="baud-rate-list">
+                  <option v-for="b in SERIAL_BAUD_RATES" :key="b" :value="b" />
+                </datalist>
+              </div>
+            </template>
 
-            <div class="field">
-              <label class="field__label">Username</label>
-              <input v-model="form.username" class="field__input" placeholder="root" />
-            </div>
+            <template v-else>
+              <div class="field field--span2">
+                <label class="field__label">Host / IP Address <span class="field__required">*</span></label>
+                <input v-model="form.host" class="field__input" placeholder="192.168.1.1 or hostname.example.com" />
+              </div>
+
+              <div class="field">
+                <label class="field__label">Port</label>
+                <input v-model.number="form.port" class="field__input" type="number" />
+              </div>
+
+              <div v-if="hasUsername" class="field">
+                <label class="field__label">Username</label>
+                <input v-model="form.username" class="field__input" placeholder="root" />
+              </div>
+            </template>
 
             <template v-if="form.type === 'ssh' || form.type === 'sftp'">
               <div class="field field--span2">
@@ -116,6 +145,42 @@
             <div class="field">
               <label class="field__label">Description</label>
               <input v-model="form.description" class="field__input" placeholder="Optional note" />
+            </div>
+          </div>
+
+          <!-- Serial line settings -->
+          <div v-if="isSerial" class="rdp-section">
+            <h3 class="rdp-section__title">Serial Line</h3>
+            <div class="form-grid">
+              <div class="field">
+                <label class="field__label">Data Bits</label>
+                <select v-model.number="serial.dataBits" class="field__input">
+                  <option v-for="n in [5, 6, 7, 8]" :key="n" :value="n">{{ n }}</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field__label">Parity</label>
+                <select v-model="serial.parity" class="field__input">
+                  <option value="none">None</option>
+                  <option value="odd">Odd</option>
+                  <option value="even">Even</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field__label">Stop Bits</label>
+                <select v-model.number="serial.stopBits" class="field__input">
+                  <option :value="1">1</option>
+                  <option :value="2">2</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field__label">Flow Control</label>
+                <select v-model="serial.flowControl" class="field__input">
+                  <option value="none">None</option>
+                  <option value="software">XON/XOFF (software)</option>
+                  <option value="hardware">RTS/CTS (hardware)</option>
+                </select>
+              </div>
             </div>
           </div>
 
@@ -228,10 +293,10 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import {
   XIcon, PlusCircleIcon, ZapIcon, PencilIcon as EditIcon,
-  TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, GlobeIcon,
+  TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, GlobeIcon, RefreshCwIcon,
 } from 'lucide-vue-next'
-import type { SessionType, SessionGroup, RdpOptions } from '@/types'
-import { SESSION_DEFAULTS } from '@/types'
+import type { SessionType, SessionGroup, RdpOptions, SerialOptions } from '@/types'
+import { SESSION_DEFAULTS, SERIAL_BAUD_RATES } from '@/types'
 import { useUiStore } from '@/stores/ui'
 import { useSessionsStore } from '@/stores/sessions'
 import { useTabsStore } from '@/stores/tabs'
@@ -265,6 +330,15 @@ function defaultRdp(): Required<RdpOptions> {
 const rdp = ref(defaultRdp())
 const rdpUseGateway = ref(false)
 
+function defaultSerial(): Required<SerialOptions> {
+  return { dataBits: 8, parity: 'none', stopBits: 1, flowControl: 'none' }
+}
+
+const serial = ref(defaultSerial())
+const serialPorts = ref<{ name: string; description: string }[]>([])
+const serialPortsLoading = ref(false)
+const serialPortsError = ref('')
+
 function buildGroupOptions(list: SessionGroup[], depth = 0): { id: string; label: string }[] {
   return list.flatMap(g => [
     { id: g.id, label: '　'.repeat(depth) + (depth ? '↳ ' : '') + g.name },
@@ -285,6 +359,29 @@ const form = ref({
   description: '',
 })
 
+const isSerial    = computed(() => form.value.type === 'serial')
+// Telnet logs in inside the terminal; serial and VNC have no user name
+const hasUsername = computed(() => !['telnet', 'serial', 'vnc'].includes(form.value.type))
+
+const serialPlaceholder = computed(() =>
+  serialPorts.value[0]?.name ?? (navigator.userAgent.includes('Windows') ? 'COM3' : '/dev/ttyUSB0'))
+
+async function loadSerialPorts() {
+  if (!('__TAURI_INTERNALS__' in window)) return
+  serialPortsLoading.value = true
+  serialPortsError.value = ''
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    serialPorts.value = await invoke('serial_list_ports')
+    if (!form.value.host && serialPorts.value.length) form.value.host = serialPorts.value[0].name
+    if (!serialPorts.value.length) serialPortsError.value = 'No serial ports found'
+  } catch (e) {
+    serialPortsError.value = String(e)
+  } finally {
+    serialPortsLoading.value = false
+  }
+}
+
 watch(() => ui.editSessionId, (id) => {
   if (!id) return
   const s = sessions.allSessions.find(s => s.id === id)
@@ -303,6 +400,8 @@ watch(() => ui.editSessionId, (id) => {
   authMode.value = s.authMode ?? 'password'
   rdp.value = { ...defaultRdp(), ...s.rdpOptions }
   rdpUseGateway.value = !!s.rdpOptions?.gatewayHost
+  serial.value = { ...defaultSerial(), ...s.serialOptions }
+  if (s.type === 'serial') loadSerialPorts()
 }, { immediate: true })
 
 onMounted(() => {
@@ -323,8 +422,13 @@ const sessionTypes = [
 ]
 
 function selectType(type: SessionType) {
+  const wasSerial = form.value.type === 'serial'
   form.value.type = type
   form.value.port = SESSION_DEFAULTS[type]
+  // A COM port name is not a host and vice versa
+  if (wasSerial !== (type === 'serial')) form.value.host = ''
+  if (!hasUsername.value) form.value.username = ''
+  if (type === 'serial') loadSerialPorts()
   if (type === 'ftp' && ftpAnonymous.value) {
     form.value.username = 'anonymous'
     form.value.password = ''
@@ -373,6 +477,11 @@ function resetForm() {
   authMode.value = 'password'
   rdp.value = defaultRdp()
   rdpUseGateway.value = false
+  serial.value = defaultSerial()
+}
+
+function currentSerialOptions(): SerialOptions | undefined {
+  return form.value.type === 'serial' ? { ...serial.value } : undefined
 }
 
 function currentRdpOptions(): RdpOptions | undefined {
@@ -388,13 +497,13 @@ function currentRdpOptions(): RdpOptions | undefined {
 
 function saveEdit() {
   if (!canSubmit.value || !ui.editSessionId) return
-  sessions.updateSession(ui.editSessionId, { ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions() })
+  sessions.updateSession(ui.editSessionId, { ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions() })
   closeDialog()
 }
 
 function saveAndClose() {
   if (!canSubmit.value) return
-  sessions.addSession({ ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions() })
+  sessions.addSession({ ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions() })
   closeDialog()
   resetForm()
 }
@@ -402,7 +511,7 @@ function saveAndClose() {
 function saveAndConnect() {
   if (!canSubmit.value) return
   const id = `s${Date.now()}`
-  const session = { ...form.value, id, authMode: authMode.value, rdpOptions: currentRdpOptions(), status: 'idle' as const }
+  const session = { ...form.value, id, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions(), status: 'idle' as const }
   sessions.addSession(session)
   const stored = sessions.allSessions.find(s => s.id === id) ?? session as any
   tabs.open(stored)
@@ -557,6 +666,10 @@ function saveAndConnect() {
 
 .field__required { color: var(--color-danger); }
 .field__hint { font-weight: 400; color: var(--text-muted); margin-left: 4px; }
+.field__note { margin-top: 8px; font-size: 11px; color: var(--color-warning); }
+.field__error { font-size: 11px; color: var(--color-danger); }
+.spin { animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 
 .field__input {
   height: 32px;

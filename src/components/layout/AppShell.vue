@@ -24,6 +24,12 @@
               v-show="tab.isActive"
               :tab="tab"
             />
+            <UnsupportedView
+              v-else-if="tab.type === 'vnc'"
+              v-show="tab.isActive"
+              :tab="tab"
+            />
+            <!-- ssh, telnet, serial -->
             <TerminalView
               v-else
               v-show="tab.isActive"
@@ -48,6 +54,7 @@ import TerminalView from '@/components/terminal/TerminalView.vue'
 import RdpView from '@/components/rdp/RdpView.vue'
 import SftpView from '@/components/sftp/SftpView.vue'
 import FtpView from '@/components/ftp/FtpView.vue'
+import UnsupportedView from '@/components/common/UnsupportedView.vue'
 import { useUiStore } from '@/stores/ui'
 import { useTabsStore } from '@/stores/tabs'
 

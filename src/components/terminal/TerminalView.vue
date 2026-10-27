@@ -5,7 +5,7 @@
       <div class="term-toolbar__left">
         <span class="term-toolbar__status-dot" :class="`dot--${tab.status}`" />
         <span class="term-toolbar__session">{{ tab.title }}</span>
-        <span class="term-toolbar__host mono">{{ tab.username ? tab.username + '@' : '' }}{{ tab.host }}</span>
+        <span class="term-toolbar__host mono">{{ hostLabel }}</span>
       </div>
       <div class="term-toolbar__right">
         <button class="term-btn" title="Copy selection (Ctrl+C)" @click="copySelection">
@@ -52,8 +52,8 @@
       <div v-if="tab.status === 'connecting' && !kbdPrompts.length" class="term-overlay term-connecting">
         <div class="term-connecting__spinner" />
         <div class="term-connecting__text">
-          <p class="term-connecting__title">Connecting to <strong>{{ tab.host }}</strong></p>
-          <p class="term-connecting__sub">{{ tab.username ? `as ${tab.username}` : '' }} · port {{ tab.port }}</p>
+          <p class="term-connecting__title">{{ isSerial ? 'Opening' : 'Connecting to' }} <strong>{{ tab.host }}</strong></p>
+          <p class="term-connecting__sub">{{ connectingDetails }}</p>
         </div>
       </div>
 
@@ -95,7 +95,7 @@
       </div>
 
       <!-- Mock terminal (browser dev mode — no Electron) -->
-      <div v-if="!hasSsh && tab.status === 'connected'" class="term-body">
+      <div v-if="!isTauri && tab.status === 'connected'" class="term-body">
         <div class="term-output">
           <div v-for="(line, i) in mockLines" :key="i" class="term-line" v-html="line" />
           <div class="term-prompt">
@@ -116,7 +116,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { Terminal } from '@xterm/xterm'
@@ -139,7 +139,30 @@ const termEl    = ref<HTMLElement>()
 const contentEl = ref<HTMLElement>()
 const fontSize  = ref(13)
 const errorMsg  = ref('')
-const hasSsh    = '__TAURI_INTERNALS__' in window
+const isTauri   = '__TAURI_INTERNALS__' in window
+
+// SSH has its own commands/events; Telnet and serial share the generic term_* ones
+const isSsh    = props.tab.type === 'ssh'
+const isSerial = props.tab.type === 'serial'
+const transport = isSsh
+  ? { input: 'ssh_send_input', resize: 'ssh_resize', disconnect: 'ssh_disconnect', data: 'ssh_data_', closed: 'ssh_closed_' }
+  : { input: 'term_send_input', resize: 'term_resize', disconnect: 'term_disconnect', data: 'term_data_', closed: 'term_closed_' }
+
+const hostLabel = computed(() => {
+  const t = props.tab
+  if (isSerial) return `${t.host} · ${t.port} baud`
+  return `${t.username && isSsh ? t.username + '@' : ''}${t.host}${t.type === 'telnet' ? ':' + t.port : ''}`
+})
+
+const connectingDetails = computed(() => {
+  const t = props.tab
+  if (isSerial) {
+    const o = t.serialOptions ?? {}
+    const parity = (o.parity ?? 'none')[0].toUpperCase()
+    return `${t.port} baud · ${o.dataBits ?? 8}${parity}${o.stopBits ?? 1}`
+  }
+  return `${t.username && isSsh ? `as ${t.username} · ` : ''}port ${t.port}`
+})
 
 // Keyboard-interactive state
 const kbdPrompts = ref<{ prompt: string; echo: boolean }[]>([])
@@ -170,6 +193,18 @@ const mockLines = [
   `<span class="c-ok">/dev/sda1        50G   17G   31G  35% /</span>`,
   ``,
 ]
+
+// ── Input ──────────────────────────────────────────────────────────────────
+
+// Tauri runs commands concurrently, so separate invokes per keystroke can reach
+// the backend out of order when typing fast. Chain them to keep the byte order.
+let inputQueue: Promise<unknown> = Promise.resolve()
+
+function sendInput(data: string) {
+  inputQueue = inputQueue
+    .then(() => invoke(transport.input, { tabId: props.tab.id, data }))
+    .catch(() => {})
+}
 
 // ── xterm.js setup ─────────────────────────────────────────────────────────
 
@@ -218,17 +253,17 @@ function createTerminal() {
   resizeObserver = new ResizeObserver(() => {
     fitAddon?.fit()
     if (term && props.tab.status === 'connected') {
-      invoke('ssh_resize', { tabId: props.tab.id, cols: term.cols, rows: term.rows }).catch(() => {})
+      invoke(transport.resize, { tabId: props.tab.id, cols: term.cols, rows: term.rows }).catch(() => {})
     }
   })
   resizeObserver.observe(contentEl.value!)
 
   term.onData((data) => {
-    invoke('ssh_send_input', { tabId: props.tab.id, data }).catch(() => {})
+    sendInput(data)
   })
 }
 
-// ── SSH connect / disconnect ────────────────────────────────────────────────
+// ── Connect / disconnect ────────────────────────────────────────────────────
 
 function cleanupListeners() {
   unlistenData?.(); unlistenData = null
@@ -236,41 +271,58 @@ function cleanupListeners() {
   unlistenKbd?.(); unlistenKbd = null
 }
 
+function openConnection(): Promise<unknown> {
+  const t = props.tab
+  if (t.type === 'telnet') {
+    return invoke('telnet_connect', { tabId: t.id, host: t.host, port: t.port, cols: term!.cols, rows: term!.rows })
+  }
+  if (isSerial) {
+    return invoke('serial_connect', {
+      tabId: t.id,
+      config: { path: t.host, baudRate: t.port, ...t.serialOptions },
+    })
+  }
+  return invoke('ssh_connect', {
+    tabId: t.id,
+    config: {
+      host:     t.host,
+      port:     t.port,
+      username: t.username,
+      password: t.password,
+      keyPath:  t.keyPath,
+      authMode: t.authMode,
+      cols:     term!.cols,
+      rows:     term!.rows,
+    },
+  })
+}
+
 async function connect() {
-  if (!hasSsh || !term) return
+  if (!isTauri || !term) return
 
   tabs.setStatus(props.tab.id, 'connecting')
   errorMsg.value = ''
 
   // Register listeners before calling connect so no events are missed
-  unlistenData = await listen<string>(`ssh_data_${props.tab.id}`, (e) => term?.write(e.payload))
-  unlistenClose = await listen(`ssh_closed_${props.tab.id}`, () => {
+  unlistenData = await listen<string>(`${transport.data}${props.tab.id}`, (e) => term?.write(e.payload))
+  unlistenClose = await listen<string | null>(`${transport.closed}${props.tab.id}`, (e) => {
     tabs.setStatus(props.tab.id, 'error')
     sessions.setSessionStatus(props.tab.sessionId, 'error')
-    errorMsg.value = 'Remote host closed the connection'
+    const fallback = isSerial ? 'Serial port closed' : 'Remote host closed the connection'
+    errorMsg.value = e.payload ? `${fallback}: ${e.payload}` : fallback
   })
-  unlistenKbd = await listen<{ prompts: { prompt: string; echo: boolean }[] }>(
-    `ssh_keyboard_${props.tab.id}`,
-    (e) => {
-      kbdPrompts.value = e.payload.prompts
-      kbdAnswers.value = e.payload.prompts.map(() => '')
-    },
-  )
+  if (isSsh) {
+    unlistenKbd = await listen<{ prompts: { prompt: string; echo: boolean }[] }>(
+      `ssh_keyboard_${props.tab.id}`,
+      (e) => {
+        kbdPrompts.value = e.payload.prompts
+        kbdAnswers.value = e.payload.prompts.map(() => '')
+      },
+    )
+  }
 
   try {
-    await invoke('ssh_connect', {
-      tabId: props.tab.id,
-      config: {
-        host:     props.tab.host,
-        port:     props.tab.port,
-        username: props.tab.username,
-        password: props.tab.password,
-        keyPath:  props.tab.keyPath,
-        authMode: props.tab.authMode,
-        cols:     term!.cols,
-        rows:     term!.rows,
-      },
-    })
+    await openConnection()
 
     tabs.setStatus(props.tab.id, 'connected')
     sessions.setSessionStatus(props.tab.sessionId, 'connected')
@@ -300,7 +352,7 @@ async function submitKbd() {
 
 async function disconnect() {
   cleanupListeners()
-  await invoke('ssh_disconnect', { tabId: props.tab.id }).catch(() => {})
+  await invoke(transport.disconnect, { tabId: props.tab.id }).catch(() => {})
   kbdPrompts.value = []
   kbdAnswers.value = []
   sessions.setSessionStatus(props.tab.sessionId, 'idle')
@@ -316,9 +368,9 @@ function copySelection() {
 }
 
 async function paste() {
-  if (!term || !hasSsh) return
+  if (!term || !isTauri) return
   const text = await navigator.clipboard.readText()
-  invoke('ssh_send_input', { tabId: props.tab.id, data: text }).catch(() => {})
+  sendInput(text)
 }
 
 function clearTerminal() {
@@ -336,7 +388,7 @@ function changeFontSize(delta: number) {
 // ── Lifecycle ───────────────────────────────────────────────────────────────
 
 onMounted(async () => {
-  if (hasSsh) {
+  if (isTauri) {
     createTerminal()
     await connect()
   } else {
@@ -348,7 +400,7 @@ onMounted(async () => {
 onUnmounted(() => {
   resizeObserver?.disconnect()
   cleanupListeners()
-  invoke('ssh_disconnect', { tabId: props.tab.id }).catch(() => {})
+  invoke(transport.disconnect, { tabId: props.tab.id }).catch(() => {})
   term?.dispose()
   term = null
 })

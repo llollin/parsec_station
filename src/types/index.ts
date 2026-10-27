@@ -18,6 +18,16 @@ export interface RdpOptions {
   gatewayPassword?: string
 }
 
+/** Serial line settings. The device (COM3, /dev/ttyUSB0) is stored in `host`, the baud rate in `port`. */
+export interface SerialOptions {
+  dataBits?: 5 | 6 | 7 | 8
+  parity?: 'none' | 'odd' | 'even'
+  stopBits?: 1 | 2
+  flowControl?: 'none' | 'software' | 'hardware'
+}
+
+export const SERIAL_BAUD_RATES = [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600]
+
 export interface Session {
   id: string
   name: string
@@ -35,6 +45,7 @@ export interface Session {
   status: SessionStatus
   tags?: string[]
   rdpOptions?: RdpOptions
+  serialOptions?: SerialOptions
 }
 
 export interface SessionGroup {
@@ -59,6 +70,7 @@ export interface Tab {
   status: SessionStatus
   isActive: boolean
   rdpOptions?: RdpOptions
+  serialOptions?: SerialOptions
 }
 
 export const SESSION_DEFAULTS: Record<SessionType, number> = {
@@ -68,7 +80,7 @@ export const SESSION_DEFAULTS: Record<SessionType, number> = {
   rdp:    3389,
   vnc:    5900,
   telnet: 23,
-  serial: 0,
+  serial: 115200, // baud rate
 }
 
 export const SESSION_LABELS: Record<SessionType, string> = {

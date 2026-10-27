@@ -22,6 +22,7 @@ russh = { version = "=0.60.3", default-features = false, features = ["ring", "rs
 anyhow = "1"
 russh-sftp = "2.3.0"
 suppaftp  = { version = "5", default-features = false }
+serialport = "4.10"
 
 # OS credential store for saved session passwords
 [target.'cfg(windows)'.dependencies]

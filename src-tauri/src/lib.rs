@@ -18,7 +18,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
 mod secrets;
+mod term;
 use secrets::SecretCache;
+use term::TermState;
 
 // ─── Managed State ────────────────────────────────────────────────────────────
 
@@ -1566,10 +1568,17 @@ pub fn run() {
         .manage(FtpState(Arc::new(Mutex::new(HashMap::new()))))
         .manage(HostKeyState(Arc::new(Mutex::new(HashMap::new()))))
         .manage(SecretCache::default())
+        .manage(TermState::default())
         .invoke_handler(tauri::generate_handler![
             ssh_connect,
             ssh_hostkey_response,
             ssh_ping,
+            term::telnet_connect,
+            term::serial_list_ports,
+            term::serial_connect,
+            term::term_send_input,
+            term::term_resize,
+            term::term_disconnect,
             ssh_send_input,
             ssh_resize,
             ssh_disconnect,

@@ -41,6 +41,7 @@ export const useTabsStore = defineStore('tabs', () => {
       keyPath:   session.keyPath,
       authMode:  session.authMode,
       rdpOptions: session.rdpOptions,
+      serialOptions: session.serialOptions,
       status:    'connecting',
       isActive:  false,
     }
