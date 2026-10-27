@@ -69,7 +69,7 @@
                     :key="a"
                     class="auth-tab"
                     :class="{ 'auth-tab--active': authMode === a }"
-                    @click="authMode = a as any"
+                    @click="setAuthMode(a as 'password' | 'key')"
                   >{{ a === 'password' ? 'Password' : 'Private Key' }}</button>
                 </div>
               </div>
@@ -85,6 +85,11 @@
                   <input v-model="form.keyPath" class="field__input" placeholder="~/.ssh/id_rsa" />
                   <button class="file-input__browse" @click="browseKeyFile">Browse</button>
                 </div>
+              </div>
+
+              <div v-if="authMode === 'key'" class="field field--span2">
+                <label class="field__label">Key Passphrase <span class="field__hint">optional — asked on connect if empty</span></label>
+                <input v-model="form.password" class="field__input" type="password" placeholder="••••••••" autocomplete="off" />
               </div>
             </template>
 
@@ -239,6 +244,14 @@ const isEditMode = computed(() => ui.editSessionId !== null)
 
 const authMode    = ref<'password' | 'key'>('password')
 const ftpAnonymous = ref(true)
+
+// The password field doubles as the key passphrase in key mode —
+// don't let a server password silently become a passphrase or vice versa
+function setAuthMode(mode: 'password' | 'key') {
+  if (authMode.value === mode) return
+  authMode.value = mode
+  form.value.password = ''
+}
 
 function defaultRdp(): Required<RdpOptions> {
   return {
@@ -543,6 +556,7 @@ function saveAndConnect() {
 }
 
 .field__required { color: var(--color-danger); }
+.field__hint { font-weight: 400; color: var(--text-muted); margin-left: 4px; }
 
 .field__input {
   height: 32px;

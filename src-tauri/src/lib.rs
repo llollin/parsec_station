@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
 use russh::keys::known_hosts::learn_known_hosts;
-use russh::keys::{check_known_hosts, load_secret_key, HashAlg, PrivateKeyWithHashAlg};
+use russh::keys::{check_known_hosts, HashAlg, PrivateKeyWithHashAlg};
 use russh::ChannelMsg;
 use russh_sftp::client::SftpSession;
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,9 @@ use suppaftp::FtpStream;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot, Mutex};
+
+mod secrets;
+use secrets::SecretCache;
 
 // ─── Managed State ────────────────────────────────────────────────────────────
 
@@ -402,16 +405,19 @@ async fn authenticate(
     tab_id: &str,
     kbd_state: &Arc<Mutex<HashMap<String, oneshot::Sender<Vec<String>>>>>,
 ) -> anyhow::Result<()> {
-    // Key-based auth
+    // Key-based auth. In this mode the session's password field holds the key passphrase.
     if config.auth_mode.as_deref() == Some("key") {
-        if let Some(ref key_path) = config.key_path {
-            let key = load_secret_key(key_path, None)
-                .map_err(|e| anyhow::anyhow!("Failed to load key: {e}"))?;
-            let key_with_alg = PrivateKeyWithHashAlg::new(Arc::new(key), None);
-            match handle.authenticate_publickey(username, key_with_alg).await? {
-                AuthResult::Success => return Ok(()),
-                _ => anyhow::bail!("Public key authentication failed"),
-            }
+        let key_path = config
+            .key_path
+            .as_deref()
+            .filter(|p| !p.trim().is_empty())
+            .ok_or_else(|| anyhow::anyhow!("No private key file specified"))?;
+        let key = load_private_key(key_path, config.password.as_deref(), app, tab_id, kbd_state)
+            .await?;
+        let key_with_alg = PrivateKeyWithHashAlg::new(Arc::new(key), None);
+        match handle.authenticate_publickey(username, key_with_alg).await? {
+            AuthResult::Success => return Ok(()),
+            _ => anyhow::bail!("Public key authentication failed"),
         }
     }
 
@@ -452,6 +458,80 @@ async fn kbd_with_password(
     }
 }
 
+const KEY_PASSPHRASE_ATTEMPTS: usize = 3;
+
+/// Loads a private key, decrypting it if needed: first with the saved passphrase
+/// (if any), then by asking the user through the keyboard-interactive prompt UI.
+async fn load_private_key(
+    key_path: &str,
+    saved_passphrase: Option<&str>,
+    app: &AppHandle,
+    tab_id: &str,
+    kbd_state: &Arc<Mutex<HashMap<String, oneshot::Sender<Vec<String>>>>>,
+) -> anyhow::Result<russh::keys::PrivateKey> {
+    let text = std::fs::read_to_string(key_path)
+        .map_err(|e| anyhow::anyhow!("Failed to read key {key_path}: {e}"))?;
+
+    match russh::keys::decode_secret_key(&text, None) {
+        Ok(key) => return Ok(key),
+        Err(russh::keys::Error::KeyIsEncrypted) => {}
+        Err(e) => anyhow::bail!("Failed to load key {key_path}: {e}"),
+    }
+
+    if let Some(pass) = saved_passphrase.filter(|p| !p.is_empty()) {
+        if let Ok(key) = russh::keys::decode_secret_key(&text, Some(pass)) {
+            return Ok(key);
+        }
+    }
+
+    let file_name = std::path::Path::new(key_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| key_path.to_string());
+
+    for attempt in 0..KEY_PASSPHRASE_ATTEMPTS {
+        let prompt = if attempt == 0 {
+            format!("Passphrase for key '{file_name}':")
+        } else {
+            format!("Wrong passphrase. Passphrase for key '{file_name}':")
+        };
+        let answers = ask_frontend(app, tab_id, kbd_state, vec![KbdPrompt { prompt, echo: false }])
+            .await?;
+        let pass = answers.into_iter().next().unwrap_or_default();
+        if pass.is_empty() {
+            anyhow::bail!("Key passphrase not entered");
+        }
+        if let Ok(key) = russh::keys::decode_secret_key(&text, Some(&pass)) {
+            return Ok(key);
+        }
+    }
+    anyhow::bail!("Wrong passphrase for key {file_name}")
+}
+
+#[derive(Serialize, Clone)]
+struct KbdPrompt {
+    prompt: String,
+    echo: bool,
+}
+
+/// Shows prompts in the tab's credential UI and waits for the answers.
+async fn ask_frontend(
+    app: &AppHandle,
+    tab_id: &str,
+    kbd_state: &Arc<Mutex<HashMap<String, oneshot::Sender<Vec<String>>>>>,
+    prompts: Vec<KbdPrompt>,
+) -> anyhow::Result<Vec<String>> {
+    #[derive(Serialize, Clone)]
+    struct KbdPayload {
+        prompts: Vec<KbdPrompt>,
+    }
+
+    let (tx, rx) = oneshot::channel::<Vec<String>>();
+    kbd_state.lock().await.insert(tab_id.to_string(), tx);
+    app.emit(&format!("ssh_keyboard_{}", tab_id), KbdPayload { prompts })?;
+    rx.await.map_err(|_| anyhow::anyhow!("Authentication cancelled"))
+}
+
 async fn kbd_with_frontend(
     handle: &mut Handle<ClientHandler>,
     username: &str,
@@ -459,16 +539,6 @@ async fn kbd_with_frontend(
     tab_id: &str,
     kbd_state: &Arc<Mutex<HashMap<String, oneshot::Sender<Vec<String>>>>>,
 ) -> anyhow::Result<()> {
-    #[derive(Serialize, Clone)]
-    struct KbdPayload {
-        prompts: Vec<KbdPrompt>,
-    }
-    #[derive(Serialize, Clone)]
-    struct KbdPrompt {
-        prompt: String,
-        echo: bool,
-    }
-
     let mut resp = handle.authenticate_keyboard_interactive_start(username, None).await?;
     loop {
         match resp {
@@ -477,17 +547,11 @@ async fn kbd_with_frontend(
                 anyhow::bail!("Authentication failed")
             }
             KeyboardInteractiveAuthResponse::InfoRequest { ref prompts, .. } => {
-                let payload = KbdPayload {
-                    prompts: prompts
-                        .iter()
-                        .map(|p| KbdPrompt { prompt: p.prompt.clone(), echo: p.echo })
-                        .collect(),
-                };
-                let (tx, rx) = oneshot::channel::<Vec<String>>();
-                kbd_state.lock().await.insert(tab_id.to_string(), tx);
-                app.emit(&format!("ssh_keyboard_{}", tab_id), payload)?;
-                let answers =
-                    rx.await.map_err(|_| anyhow::anyhow!("Keyboard-interactive cancelled"))?;
+                let prompts = prompts
+                    .iter()
+                    .map(|p| KbdPrompt { prompt: p.prompt.clone(), echo: p.echo })
+                    .collect();
+                let answers = ask_frontend(app, tab_id, kbd_state, prompts).await?;
                 resp = handle.authenticate_keyboard_interactive_respond(answers).await?;
             }
         }
@@ -1427,28 +1491,65 @@ async fn ftp_mkdir(
 
 // ─── Session persistence ──────────────────────────────────────────────────────
 
-#[tauri::command]
-async fn sessions_load(app: AppHandle) -> Result<Option<serde_json::Value>, String> {
-    let path = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("sessions.json");
-    match std::fs::read_to_string(&path) {
-        Ok(s) => serde_json::from_str(&s).map_err(|e| e.to_string()),
-        Err(_) => Ok(None),
-    }
+fn sessions_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("sessions.json"))
 }
 
+fn write_sessions(path: &std::path::Path, data: &serde_json::Value) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(path, serde_json::to_string_pretty(data).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())
+}
+
+/// Loads sessions.json and fills passwords from the OS credential store.
+/// Plaintext passwords from older versions are migrated to the store on the fly.
 #[tauri::command]
-async fn sessions_save(app: AppHandle, data: serde_json::Value) -> Result<(), String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::fs::write(
-        dir.join("sessions.json"),
-        serde_json::to_string_pretty(&data).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())
+async fn sessions_load(
+    app: AppHandle,
+    secret_cache: State<'_, SecretCache>,
+) -> Result<Option<serde_json::Value>, String> {
+    let path = sessions_path(&app)?;
+    let cache = secret_cache.inner().clone();
+
+    tokio::task::spawn_blocking(move || {
+        let text = match std::fs::read_to_string(&path) {
+            Ok(s) => s,
+            Err(_) => return Ok(None),
+        };
+        let mut data: serde_json::Value =
+            serde_json::from_str(&text).map_err(|e| e.to_string())?;
+
+        if secrets::inject(&mut data, &cache) {
+            // Rewrite the file right away so plaintext passwords don't linger on disk
+            let mut stripped = data.clone();
+            secrets::extract(&mut stripped, &cache);
+            write_sessions(&path, &stripped)?;
+        }
+        Ok(Some(data))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Saves sessions.json; passwords go to the OS credential store instead of the file.
+#[tauri::command]
+async fn sessions_save(
+    app: AppHandle,
+    data: serde_json::Value,
+    secret_cache: State<'_, SecretCache>,
+) -> Result<(), String> {
+    let path = sessions_path(&app)?;
+    let cache = secret_cache.inner().clone();
+
+    tokio::task::spawn_blocking(move || {
+        let mut data = data;
+        secrets::extract(&mut data, &cache);
+        write_sessions(&path, &data)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 // ─── App entry point ──────────────────────────────────────────────────────────
@@ -1464,6 +1565,7 @@ pub fn run() {
         .manage(SftpState(Arc::new(Mutex::new(HashMap::new()))))
         .manage(FtpState(Arc::new(Mutex::new(HashMap::new()))))
         .manage(HostKeyState(Arc::new(Mutex::new(HashMap::new()))))
+        .manage(SecretCache::default())
         .invoke_handler(tauri::generate_handler![
             ssh_connect,
             ssh_hostkey_response,
