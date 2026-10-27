@@ -328,7 +328,8 @@ async function deleteSelected() {
   if (!s || busy.value) return
   const sel = panelRef.value?.getSelected().filter(e => e.name !== '..') ?? []
   if (!sel.length) return
-  if (!confirm(`Delete ${sel.length} item(s)?\n${sel.map(e => e.name).join(', ')}`)) return
+  const dirNote = sel.some(e => e.isDir) ? '\n\nFolders are deleted with all their contents.' : ''
+  if (!confirm(`Delete ${sel.length} item(s)?\n${sel.map(e => e.name).join(', ')}${dirNote}`)) return
   busy.value = true
   try {
     const cmd = s.proto === 'sftp' ? 'sftp_delete' : 'ftp_delete'

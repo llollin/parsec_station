@@ -416,7 +416,8 @@ async function deleteSelected() {
   if (!selected.length) return
 
   const names = selected.map(e => e.name).join(', ')
-  if (!confirm(`Delete ${selected.length} item(s)?\n${names}`)) return
+  const dirNote = selected.some(e => e.isDir) ? '\n\nFolders are deleted with all their contents.' : ''
+  if (!confirm(`Delete ${selected.length} item(s)?\n${names}${dirNote}`)) return
 
   busy.value = true
   try {

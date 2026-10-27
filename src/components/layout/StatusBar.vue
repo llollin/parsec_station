@@ -12,9 +12,13 @@
         <span class="mono">{{ activeTab.host }}</span>
       </div>
 
-      <div v-if="activeTab?.type === 'ssh'" class="statusbar__item statusbar__item--latency">
+      <div
+        v-if="pingable && activeTab?.status === 'connected'"
+        class="statusbar__item statusbar__item--latency"
+        :title="latency === null ? 'Measuring SSH round-trip time…' : 'SSH round-trip time'"
+      >
         <ActivityIcon :size="11" />
-        <span>{{ latency }}ms</span>
+        <span>{{ latency === null ? '—' : `${latency} ms` }}</span>
       </div>
     </div>
 
@@ -47,7 +51,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
 import { ServerIcon, ActivityIcon, GlobeIcon, BellIcon } from 'lucide-vue-next'
 import { SESSION_LABELS } from '@/types'
 import { useSessionsStore } from '@/stores/sessions'
@@ -58,17 +63,50 @@ const sessions = useSessionsStore()
 const tabs = useTabsStore()
 const ui = useUiStore()
 
-const activeTab = tabs.activeTab
-const latency = ref(24)
+const PING_INTERVAL_MS = 5000
+const hasTauri = '__TAURI_INTERNALS__' in window
+
+const activeTab = computed(() => tabs.activeTab)
+const latency = ref<number | null>(null)
 const bellEnabled = ref(true)
 
-let interval: ReturnType<typeof setInterval>
-onMounted(() => {
-  interval = setInterval(() => {
-    latency.value = Math.floor(18 + Math.random() * 30)
-  }, 3000)
-})
-onUnmounted(() => clearInterval(interval))
+// Latency is an SSH-level ping over the tab's own connection, so only SSH-based tabs have it
+const pingable = computed(() =>
+  hasTauri && (activeTab.value?.type === 'ssh' || activeTab.value?.type === 'sftp'),
+)
+
+let timer: ReturnType<typeof setTimeout> | null = null
+let pingSeq = 0
+
+function stopPing() {
+  if (timer) clearTimeout(timer)
+  timer = null
+  pingSeq++
+}
+
+async function ping(tabId: string, seq: number) {
+  let ms: number | null = null
+  try {
+    ms = await invoke<number>('ssh_ping', { tabId })
+  } catch {
+    ms = null
+  }
+  if (seq !== pingSeq) return // tab switched while waiting
+  latency.value = ms
+  timer = setTimeout(() => ping(tabId, seq), PING_INTERVAL_MS)
+}
+
+watch(
+  () => [activeTab.value?.id, activeTab.value?.status, pingable.value] as const,
+  ([id, status, canPing]) => {
+    stopPing()
+    latency.value = null
+    if (id && canPing && status === 'connected') ping(id, pingSeq)
+  },
+  { immediate: true },
+)
+
+onUnmounted(stopPing)
 </script>
 
 <style scoped>

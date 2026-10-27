@@ -1,9 +1,14 @@
 use std::collections::HashMap;
+use std::future::Future;
 use std::io::Read;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
-use russh::keys::{load_secret_key, PrivateKeyWithHashAlg};
+use russh::keys::known_hosts::learn_known_hosts;
+use russh::keys::{check_known_hosts, load_secret_key, HashAlg, PrivateKeyWithHashAlg};
 use russh::ChannelMsg;
 use russh_sftp::client::SftpSession;
 use serde::{Deserialize, Serialize};
@@ -19,9 +24,11 @@ pub struct KbdState(pub Arc<Mutex<HashMap<String, oneshot::Sender<Vec<String>>>>
 pub struct RdpState(pub Arc<Mutex<HashMap<String, RdpProc>>>);
 pub struct SftpState(pub Arc<Mutex<HashMap<String, SftpConn>>>);
 pub struct FtpState(pub Arc<Mutex<HashMap<String, FtpConn>>>);
+pub struct HostKeyState(pub Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>);
 
 struct SshConn {
     cmd_tx: mpsc::Sender<SshCmd>,
+    handle: Arc<Handle<ClientHandler>>,
 }
 
 enum SshCmd {
@@ -36,7 +43,7 @@ struct RdpProc {
 
 struct SftpConn {
     sftp: Arc<SftpSession>,
-    _handle: Handle<ClientHandler>,
+    handle: Arc<Handle<ClientHandler>>,
 }
 
 struct FtpConn {
@@ -105,17 +112,150 @@ pub struct FileEntry {
 
 // ─── russh client Handler ─────────────────────────────────────────────────────
 
-struct ClientHandler;
+/// How long to wait for the user to accept/reject an unknown host key.
+const HOST_KEY_PROMPT_TIMEOUT: Duration = Duration::from_secs(300);
+
+static HOST_KEY_PROMPT_SEQ: AtomicU64 = AtomicU64::new(1);
+
+struct ClientHandler {
+    app: AppHandle,
+    host: String,
+    port: u16,
+    prompts: Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>,
+}
+
+impl ClientHandler {
+    fn new(app: &AppHandle, host: &str, port: u16, hostkey_state: &HostKeyState) -> Self {
+        Self {
+            app: app.clone(),
+            host: host.to_string(),
+            port,
+            prompts: hostkey_state.0.clone(),
+        }
+    }
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct HostKeyPrompt {
+    id: String,
+    host: String,
+    port: u16,
+    key_type: String,
+    fingerprint: String,
+}
 
 impl client::Handler for ClientHandler {
     type Error = anyhow::Error;
 
+    /// Verifies the server key against ~/.ssh/known_hosts (shared with OpenSSH).
+    /// Known key → accept; changed key → refuse; unknown key → ask the user and
+    /// remember it on acceptance (trust on first use).
     fn check_server_key(
         &mut self,
-        _server_public_key: &russh::keys::ssh_key::PublicKey,
+        server_public_key: &russh::keys::ssh_key::PublicKey,
     ) -> impl std::future::Future<Output = Result<bool, Self::Error>> + Send {
-        async { Ok(true) }
+        let key = server_public_key.clone();
+        let app = self.app.clone();
+        let host = self.host.clone();
+        let port = self.port;
+        let prompts = self.prompts.clone();
+
+        async move {
+            let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
+
+            match check_known_hosts(&host, port, &key) {
+                Ok(true) => return Ok(true),
+                Err(russh::keys::Error::KeyChanged { line }) => {
+                    anyhow::bail!(
+                        "HOST KEY VERIFICATION FAILED: the key of {host}:{port} does not match \
+                         ~/.ssh/known_hosts (line {line}). The server may have been reinstalled, \
+                         or someone may be intercepting the connection. Server key: {fingerprint}. \
+                         If the change is expected, remove line {line} from known_hosts and reconnect."
+                    );
+                }
+                // Unknown host, or known_hosts unreadable — ask the user
+                Ok(false) | Err(_) => {}
+            }
+
+            let id = format!("hk{}", HOST_KEY_PROMPT_SEQ.fetch_add(1, AtomicOrdering::Relaxed));
+            let (tx, rx) = oneshot::channel::<bool>();
+            prompts.lock().await.insert(id.clone(), tx);
+
+            let payload = HostKeyPrompt {
+                id: id.clone(),
+                host: host.clone(),
+                port,
+                key_type: key.algorithm().as_str().to_string(),
+                fingerprint,
+            };
+            if let Err(e) = app.emit("ssh_hostkey_prompt", payload) {
+                prompts.lock().await.remove(&id);
+                anyhow::bail!("Failed to ask for host key confirmation: {e}");
+            }
+
+            let accepted = match tokio::time::timeout(HOST_KEY_PROMPT_TIMEOUT, rx).await {
+                Ok(Ok(accepted)) => accepted,
+                _ => {
+                    prompts.lock().await.remove(&id);
+                    false
+                }
+            };
+            if !accepted {
+                anyhow::bail!("Host key for {host}:{port} was not accepted");
+            }
+
+            // Another connection may have learned the key while we were waiting
+            if !matches!(check_known_hosts(&host, port, &key), Ok(true)) {
+                if let Err(e) = learn_known_hosts(&host, port, &key) {
+                    eprintln!("Failed to save host key to known_hosts: {e}");
+                }
+            }
+            Ok(true)
+        }
     }
+}
+
+#[tauri::command]
+async fn ssh_hostkey_response(
+    id: String,
+    accept: bool,
+    hostkey_state: State<'_, HostKeyState>,
+) -> Result<(), String> {
+    if let Some(tx) = hostkey_state.0.lock().await.remove(&id) {
+        let _ = tx.send(accept);
+    }
+    Ok(())
+}
+
+/// Round-trip time of an SSH-level ping over an existing SSH or SFTP connection, in ms.
+#[tauri::command]
+async fn ssh_ping(
+    tab_id: String,
+    ssh_state: State<'_, SshState>,
+    sftp_state: State<'_, SftpState>,
+) -> Result<u64, String> {
+    let handle = match ssh_state.0.lock().await.get(&tab_id) {
+        Some(conn) => Some(conn.handle.clone()),
+        None => None,
+    };
+    let handle = match handle {
+        Some(h) => h,
+        None => sftp_state
+            .0
+            .lock()
+            .await
+            .get(&tab_id)
+            .map(|c| c.handle.clone())
+            .ok_or_else(|| "Connection not found".to_string())?,
+    };
+
+    let started = Instant::now();
+    tokio::time::timeout(Duration::from_secs(5), handle.send_ping())
+        .await
+        .map_err(|_| "Ping timed out".to_string())?
+        .map_err(|e| e.to_string())?;
+    Ok(started.elapsed().as_millis() as u64)
 }
 
 // ─── SSH Commands ─────────────────────────────────────────────────────────────
@@ -127,6 +267,7 @@ async fn ssh_connect(
     config: SshConfig,
     ssh_state: State<'_, SshState>,
     kbd_state: State<'_, KbdState>,
+    hostkey_state: State<'_, HostKeyState>,
 ) -> Result<String, String> {
     if let Some(conn) = ssh_state.0.lock().await.remove(&tab_id) {
         let _ = conn.cmd_tx.send(SshCmd::Disconnect).await;
@@ -134,8 +275,9 @@ async fn ssh_connect(
 
     let addr = (config.host.as_str(), config.port);
     let ssh_cfg = Arc::new(client::Config::default());
+    let handler = ClientHandler::new(&app, &config.host, config.port, &hostkey_state);
 
-    let mut handle = client::connect(ssh_cfg, addr, ClientHandler)
+    let mut handle = client::connect(ssh_cfg, addr, handler)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -152,8 +294,13 @@ async fn ssh_connect(
         .map_err(|e| e.to_string())?;
     channel.request_shell(false).await.map_err(|e| e.to_string())?;
 
+    let handle = Arc::new(handle);
     let (cmd_tx, mut cmd_rx) = mpsc::channel::<SshCmd>(32);
-    ssh_state.0.lock().await.insert(tab_id.clone(), SshConn { cmd_tx });
+    ssh_state
+        .0
+        .lock()
+        .await
+        .insert(tab_id.clone(), SshConn { cmd_tx, handle: handle.clone() });
 
     let app2 = app.clone();
     let tab_id2 = tab_id.clone();
@@ -584,12 +731,14 @@ async fn sftp_connect(
     config: SshConfig,
     sftp_state: State<'_, SftpState>,
     kbd_state: State<'_, KbdState>,
+    hostkey_state: State<'_, HostKeyState>,
 ) -> Result<String, String> {
     sftp_state.0.lock().await.remove(&tab_id);
 
     let addr = (config.host.as_str(), config.port);
     let ssh_cfg = Arc::new(client::Config::default());
-    let mut handle = client::connect(ssh_cfg, addr, ClientHandler)
+    let handler = ClientHandler::new(&app, &config.host, config.port, &hostkey_state);
+    let mut handle = client::connect(ssh_cfg, addr, handler)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -604,7 +753,7 @@ async fn sftp_connect(
 
     sftp_state.0.lock().await.insert(
         tab_id,
-        SftpConn { sftp: Arc::new(sftp), _handle: handle },
+        SftpConn { sftp: Arc::new(sftp), handle: Arc::new(handle) },
     );
 
     Ok("connected".to_string())
@@ -749,10 +898,45 @@ async fn sftp_delete(
 ) -> Result<(), String> {
     let sftp = get_sftp(&sftp_state, &tab_id).await?;
     if is_dir {
-        sftp.remove_dir(&path).await.map_err(|e| e.to_string())
+        refuse_root_delete(&path)?;
+        sftp_remove_tree(&sftp, path).await
     } else {
         sftp.remove_file(&path).await.map_err(|e| e.to_string())
     }
+}
+
+/// Guards recursive deletes against wiping a filesystem root by mistake.
+fn refuse_root_delete(path: &str) -> Result<(), String> {
+    if path.trim_end_matches('/').is_empty() || path.trim() == "." {
+        return Err(format!("Refusing to delete '{path}'"));
+    }
+    Ok(())
+}
+
+/// Deletes a remote directory with all of its contents. Symlinks are removed,
+/// never followed.
+fn sftp_remove_tree<'a>(
+    sftp: &'a SftpSession,
+    path: String,
+) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
+    Box::pin(async move {
+        let entries = sftp
+            .read_dir(&path)
+            .await
+            .map_err(|e| format!("{path}: {e}"))?;
+        for entry in entries {
+            let child = format!("{}/{}", path.trim_end_matches('/'), entry.file_name());
+            let meta = entry.metadata();
+            if meta.is_dir() && !meta.is_symlink() {
+                sftp_remove_tree(sftp, child).await?;
+            } else {
+                sftp.remove_file(&child)
+                    .await
+                    .map_err(|e| format!("{child}: {e}"))?;
+            }
+        }
+        sftp.remove_dir(&path).await.map_err(|e| format!("{path}: {e}"))
+    })
 }
 
 #[tauri::command]
@@ -911,6 +1095,20 @@ fn parse_ftp_entry(line: &str, parent_path: &str) -> Option<FileEntry> {
     let path = format!("{}/{}", base, name);
 
     Some(FileEntry { name, path, is_dir, is_symlink, size, modified: None, permissions: None })
+}
+
+/// Deletes a remote FTP directory with all of its contents (blocking).
+/// Relies on the Unix-style LIST parser; symlinks are removed, never followed.
+fn ftp_remove_tree(ftp: &mut FtpStream, path: &str) -> Result<(), String> {
+    let lines = ftp.list(Some(path)).map_err(|e| format!("{path}: {e}"))?;
+    for entry in lines.iter().filter_map(|l| parse_ftp_entry(l, path)) {
+        if entry.is_dir && !entry.is_symlink {
+            ftp_remove_tree(ftp, &entry.path)?;
+        } else {
+            ftp.rm(&entry.path).map_err(|e| format!("{}: {e}", entry.path))?;
+        }
+    }
+    ftp.rmdir(path).map_err(|e| format!("{path}: {e}"))
 }
 
 async fn take_ftp(ftp_state: &State<'_, FtpState>, tab_id: &str) -> Result<FtpConn, String> {
@@ -1165,12 +1363,15 @@ async fn ftp_delete(
     is_dir: bool,
     ftp_state: State<'_, FtpState>,
 ) -> Result<(), String> {
+    if is_dir {
+        refuse_root_delete(&path)?;
+    }
     let conn = take_ftp(&ftp_state, &tab_id).await?;
 
     let (result, conn) = tokio::task::spawn_blocking(move || {
         let FtpConn { mut inner } = conn;
         let r = if is_dir {
-            inner.rmdir(&path).map_err(|e| e.to_string())
+            ftp_remove_tree(&mut inner, &path)
         } else {
             inner.rm(&path).map_err(|e| e.to_string())
         };
@@ -1262,8 +1463,11 @@ pub fn run() {
         .manage(RdpState(Arc::new(Mutex::new(HashMap::new()))))
         .manage(SftpState(Arc::new(Mutex::new(HashMap::new()))))
         .manage(FtpState(Arc::new(Mutex::new(HashMap::new()))))
+        .manage(HostKeyState(Arc::new(Mutex::new(HashMap::new()))))
         .invoke_handler(tauri::generate_handler![
             ssh_connect,
+            ssh_hostkey_response,
+            ssh_ping,
             ssh_send_input,
             ssh_resize,
             ssh_disconnect,

@@ -380,7 +380,8 @@ function fmtDate(ts: number | null): string {
 // ── Exposed API ──────────────────────────────────────────────────────────────
 
 defineExpose({
-  getSelected: () => sorted.value.filter(e => selected.value.has(e.path)),
+  // '..' points at the parent directory — never hand it to file operations (delete!)
+  getSelected: () => sorted.value.filter(e => e.name !== '..' && selected.value.has(e.path)),
   clearSelection: () => { selected.value = new Set() },
   focus: () => rootEl.value?.focus(),
 })
