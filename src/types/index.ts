@@ -28,6 +28,22 @@ export interface SerialOptions {
 
 export const SERIAL_BAUD_RATES = [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600]
 
+/** SSH port forward: L = local port → server side, R = server port → this machine, D = SOCKS5 proxy. */
+export interface PortForward {
+  kind: 'local' | 'remote' | 'dynamic'
+  bindHost?: string
+  bindPort: number
+  destHost?: string
+  destPort?: number
+}
+
+export interface FtpOptions {
+  /** Explicit FTPS (AUTH TLS) */
+  tls?: boolean
+  /** Accept self-signed / untrusted server certificates */
+  acceptInvalidCerts?: boolean
+}
+
 export interface Session {
   id: string
   name: string
@@ -46,6 +62,11 @@ export interface Session {
   tags?: string[]
   rdpOptions?: RdpOptions
   serialOptions?: SerialOptions
+  /** SSH/SFTP: connect through this saved SSH session (ProxyJump) */
+  jumpSessionId?: string
+  /** SSH: port forwards opened with the connection */
+  forwards?: PortForward[]
+  ftpOptions?: FtpOptions
 }
 
 export interface SessionGroup {
@@ -73,6 +94,9 @@ export interface Tab {
   isActive: boolean
   rdpOptions?: RdpOptions
   serialOptions?: SerialOptions
+  jumpSessionId?: string
+  forwards?: PortForward[]
+  ftpOptions?: FtpOptions
 }
 
 export const SESSION_DEFAULTS: Record<SessionType, number> = {

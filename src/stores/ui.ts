@@ -19,6 +19,7 @@ export const useUiStore = defineStore('ui', () => {
   const sidebarOpen    = ref(true)
   const activePanel    = ref<ActivityPanel>('sessions')
   const showNewSession = ref(false)
+  const showSettings   = ref(false)
   const showFilePanel  = ref(false)
   const sidebarWidth   = ref(264)
   const editSessionId  = ref<string | null>(null)
@@ -68,7 +69,7 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   return {
-    sidebarOpen, activePanel, showNewSession, showFilePanel, sidebarWidth, editSessionId, presetType, presetGroup, pendingRenameGroupId,
+    sidebarOpen, activePanel, showNewSession, showSettings, showFilePanel, sidebarWidth, editSessionId, presetType, presetGroup, pendingRenameGroupId,
     sessionSort, sessionGroupBy, collapsedVirtual,
     toggleSidebar, setPanel, openEditSession, openNewSession, toggleVirtualGroup,
   }

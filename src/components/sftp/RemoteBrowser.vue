@@ -102,6 +102,8 @@
 </template>
 
 <script setup lang="ts">
+import { confirmDialog, notify } from '@/utils/dialogs'
+import { buildSshConfig } from '@/utils/sshConfig'
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
@@ -194,12 +196,7 @@ async function ensureSidebarSession(s: Source): Promise<boolean> {
   try {
     await invoke('sftp_connect', {
       tabId: s.sessionId,
-      config: {
-        host: s.tab.host, port: s.tab.port,
-        username: s.tab.username, password: s.tab.password,
-        keyPath: s.tab.keyPath, authMode: s.tab.authMode,
-        cols: 80, rows: 24,
-      },
+      config: buildSshConfig(s.tab),
     })
     sbConnected.add(baseId)
     connState.value = 'connected'
@@ -293,7 +290,7 @@ async function downloadSelected() {
     }
     panelRef.value?.clearSelection()
   } catch (e) {
-    alert(`Download failed: ${e}`)
+    notify(`Download failed: ${e}`)
   } finally {
     busy.value = false
     transfer.value = null
@@ -316,7 +313,7 @@ async function uploadFiles() {
     }
     await list()
   } catch (e) {
-    alert(`Upload failed: ${e}`)
+    notify(`Upload failed: ${e}`)
   } finally {
     busy.value = false
     transfer.value = null
@@ -329,7 +326,7 @@ async function deleteSelected() {
   const sel = panelRef.value?.getSelected().filter(e => e.name !== '..') ?? []
   if (!sel.length) return
   const dirNote = sel.some(e => e.isDir) ? '\n\nFolders are deleted with all their contents.' : ''
-  if (!confirm(`Delete ${sel.length} item(s)?\n${sel.map(e => e.name).join(', ')}${dirNote}`)) return
+  if (!(await confirmDialog(`Delete ${sel.length} item(s)?\n${sel.map(e => e.name).join(', ')}${dirNote}`, { okLabel: 'Delete' }))) return
   busy.value = true
   try {
     const cmd = s.proto === 'sftp' ? 'sftp_delete' : 'ftp_delete'
@@ -339,7 +336,7 @@ async function deleteSelected() {
     panelRef.value?.clearSelection()
     await list()
   } catch (e) {
-    alert(`Delete failed: ${e}`)
+    notify(`Delete failed: ${e}`)
   } finally {
     busy.value = false
   }
@@ -364,7 +361,7 @@ async function commitRename(newName: string) {
     await invoke(cmd, { tabId: s.sessionId, fromPath: target.path, toPath: newPath })
     await list()
   } catch (e) {
-    alert(`Rename failed: ${e}`)
+    notify(`Rename failed: ${e}`)
   } finally {
     busy.value = false
   }
@@ -381,7 +378,7 @@ async function commitMkdir(name: string) {
     await invoke(cmd, { tabId: s.sessionId, path: joinRemote(path.value, name) })
     await list()
   } catch (e) {
-    alert(`Cannot create folder: ${e}`)
+    notify(`Cannot create folder: ${e}`)
   }
 }
 

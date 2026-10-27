@@ -17,6 +17,7 @@ export const HOTKEYS = [
   { keys: ['Ctrl', 'Shift', 'F'],   label: 'Find in terminal'   },
   { keys: ['Ctrl', 'Shift', 'B'],   label: 'Toggle sidebar'     },
   { keys: ['F11'],                  label: 'Fullscreen'         },
+  { keys: ['Ctrl', ','],            label: 'Settings'           },
 ]
 
 const isTauri = '__TAURI_INTERNALS__' in window
@@ -60,8 +61,16 @@ export function useHotkeys() {
       return
     }
 
+    // Ctrl+, isn't a shell key, so it works everywhere too
+    if (e.code === 'Comma' && !e.shiftKey) {
+      e.preventDefault()
+      e.stopPropagation()
+      ui.showSettings = true
+      return
+    }
+
     if (!e.shiftKey && isTypingTarget(e.target)) return
-    if (ui.showNewSession) return // a modal dialog owns the keyboard
+    if (ui.showNewSession || ui.showSettings) return // a modal dialog owns the keyboard
 
     // e.code is the physical key: e.key would be 'и' for Ctrl+B in a Russian layout
     const action: Record<string, () => void> = {

@@ -202,7 +202,10 @@ export const useSessionsStore = defineStore('sessions', () => {
    * user) are skipped, so importing the same file twice adds nothing.
    */
   function importGroups(imported: SessionGroup[]): { added: number; duplicates: number } {
-    const known = new Set(allSessions.value.map(sessionKey))
+    const known = new Map(allSessions.value.map(s => [sessionKey(s), s.id]))
+    // Imported id → id of the session it ended up as (itself, or an existing duplicate)
+    const resolved = new Map<string, string>()
+    const addedSessions: Session[] = []
     let added = 0
     let duplicates = 0
     let seq = 0
@@ -217,9 +220,13 @@ export const useSessionsStore = defineStore('sessions', () => {
       }
       for (const s of incoming.sessions) {
         const key = sessionKey(s)
-        if (known.has(key)) { duplicates++; continue }
-        known.add(key)
-        group.sessions.push({ ...s, group: group.id, status: 'idle' })
+        const existing = known.get(key)
+        if (existing) { resolved.set(s.id, existing); duplicates++; continue }
+        known.set(key, s.id)
+        resolved.set(s.id, s.id)
+        const session: Session = { ...s, group: group.id, status: 'idle' }
+        group.sessions.push(session)
+        addedSessions.push(session)
         added++
       }
       if (!group.children) group.children = []
@@ -231,6 +238,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
 
     for (const g of imported) mergeInto(groups.value, g)
+    for (const s of addedSessions) {
+      if (s.jumpSessionId) s.jumpSessionId = resolved.get(s.jumpSessionId)
+    }
     return { added, duplicates }
   }
 

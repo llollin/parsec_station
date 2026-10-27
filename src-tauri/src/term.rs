@@ -15,6 +15,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, Mutex};
 
+use crate::ClosedEvent;
+
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub enum TermCmd {
@@ -57,13 +59,13 @@ fn report_closed(
     map: &Mutex<HashMap<String, TermConn>>,
     tab_id: &str,
     conn_id: u64,
-    reason: Option<String>,
+    event: ClosedEvent,
 ) {
     let mut map = map.blocking_lock();
     if map.get(tab_id).is_some_and(|c| c.id == conn_id) {
         map.remove(tab_id);
         drop(map);
-        let _ = app.emit(&closed_event(tab_id), reason);
+        let _ = app.emit(&closed_event(tab_id), event);
     }
 }
 
@@ -72,12 +74,12 @@ fn report_closed(
 /// Decodes a byte stream as UTF-8, carrying a multi-byte sequence split across
 /// reads over to the next chunk instead of turning it into garbage.
 #[derive(Default)]
-struct Utf8Stream {
+pub(crate) struct Utf8Stream {
     pending: Vec<u8>,
 }
 
 impl Utf8Stream {
-    fn decode(&mut self, chunk: &[u8]) -> String {
+    pub(crate) fn decode(&mut self, chunk: &[u8]) -> String {
         self.pending.extend_from_slice(chunk);
         let mut out = String::new();
         loop {
@@ -310,6 +312,7 @@ pub async fn telnet_connect(
         let mut utf8 = Utf8Stream::default();
         let mut buf = vec![0u8; 8192];
 
+        // None: the server closed the connection (e.g. logout); Some: it failed
         let reason: Option<String> = loop {
             tokio::select! {
                 read = rd.read(&mut buf) => match read {
@@ -353,7 +356,8 @@ pub async fn telnet_connect(
 
         let app2 = app.clone();
         let _ = tokio::task::spawn_blocking(move || {
-            report_closed(&app2, &map, &tab_id, conn_id, reason)
+            let event = ClosedEvent { lost: reason.is_some(), message: reason };
+            report_closed(&app2, &map, &tab_id, conn_id, event)
         })
         .await;
     });
@@ -492,7 +496,8 @@ pub async fn serial_connect(
             }
         };
         stop_r.store(true, Ordering::Relaxed);
-        report_closed(&app, &map, &tab_id, conn_id, Some(reason));
+        // Unplugged device or driver error — reconnecting may help once it's back
+        report_closed(&app, &map, &tab_id, conn_id, ClosedEvent { lost: true, message: Some(reason) });
     });
 
     // Writer: forwards terminal input; exits on disconnect or when the tab is forgotten
@@ -541,6 +546,13 @@ pub async fn term_resize(
         let _ = tx.send(TermCmd::Resize { cols, rows }).await;
     }
     Ok(())
+}
+
+/// Disconnects every Telnet/serial connection (UI restart).
+pub async fn disconnect_all(state: &TermState) {
+    for (_, conn) in state.0.lock().await.drain() {
+        let _ = conn.tx.send(TermCmd::Disconnect).await;
+    }
 }
 
 #[tauri::command]

@@ -12,15 +12,17 @@ use russh::keys::{check_known_hosts, HashAlg, PrivateKeyWithHashAlg};
 use russh::ChannelMsg;
 use russh_sftp::client::SftpSession;
 use serde::{Deserialize, Serialize};
-use suppaftp::FtpStream;
+use suppaftp::{NativeTlsConnector, NativeTlsFtpStream};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
+mod forward;
 mod secrets;
 mod term;
+use forward::{ForwardSpec, ForwardStatus, RemoteForwards};
 use secrets::SecretCache;
-use term::TermState;
+use term::{TermState, Utf8Stream};
 
 // ─── Managed State ────────────────────────────────────────────────────────────
 
@@ -32,9 +34,13 @@ pub struct FtpState(pub Arc<Mutex<HashMap<String, FtpConn>>>);
 pub struct HostKeyState(pub Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>);
 
 struct SshConn {
+    /// Distinguishes this connection from a newer one for the same tab
+    id: u64,
     cmd_tx: mpsc::Sender<SshCmd>,
     handle: Arc<Handle<ClientHandler>>,
 }
+
+static SSH_CONN_SEQ: AtomicU64 = AtomicU64::new(1);
 
 enum SshCmd {
     Input(String),
@@ -49,10 +55,79 @@ struct RdpProc {
 struct SftpConn {
     sftp: Arc<SftpSession>,
     handle: Arc<Handle<ClientHandler>>,
+    /// Keeps the jump host connection open while the SFTP session lives
+    _jump: Option<Handle<ClientHandler>>,
 }
 
 struct FtpConn {
-    inner: FtpStream,
+    /// Works for plain FTP too: TLS is only switched on by `into_secure`
+    inner: NativeTlsFtpStream,
+}
+
+/// Tabs whose running transfer the user asked to cancel.
+#[derive(Default, Clone)]
+pub struct TransferCancel(Arc<std::sync::Mutex<std::collections::HashSet<String>>>);
+
+impl TransferCancel {
+    /// Clears a stale request before a new transfer starts.
+    fn reset(&self, tab_id: &str) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(tab_id);
+    }
+
+    fn is_cancelled(&self, tab_id: &str) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).contains(tab_id)
+    }
+}
+
+const CANCELLED: &str = "Cancelled";
+
+/// Throttles transfer progress events — one per 64 KiB chunk floods the UI.
+struct Progress {
+    app: AppHandle,
+    event: String,
+    name: String,
+    direction: &'static str,
+    total: u64,
+    transferred: u64,
+    last_emit: Instant,
+}
+
+impl Progress {
+    fn new(app: &AppHandle, event: String, name: String, direction: &'static str, total: u64) -> Self {
+        Self {
+            app: app.clone(),
+            event,
+            name,
+            direction,
+            total,
+            transferred: 0,
+            last_emit: Instant::now() - Duration::from_secs(1),
+        }
+    }
+
+    fn add(&mut self, n: usize) {
+        self.transferred += n as u64;
+        let done = self.total > 0 && self.transferred >= self.total;
+        if done || self.last_emit.elapsed() >= Duration::from_millis(100) {
+            self.last_emit = Instant::now();
+            let _ = self.app.emit(
+                &self.event,
+                serde_json::json!({
+                    "transferred": self.transferred,
+                    "total": self.total,
+                    "name": self.name,
+                    "direction": self.direction,
+                }),
+            );
+        }
+    }
+}
+
+fn file_name_of(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default()
 }
 
 // ─── Serializable config types ────────────────────────────────────────────────
@@ -66,8 +141,24 @@ pub struct SshConfig {
     password: Option<String>,
     key_path: Option<String>,
     auth_mode: Option<String>,
+    #[serde(default = "default_cols")]
     cols: u32,
+    #[serde(default = "default_rows")]
     rows: u32,
+    /// Connect through this host (ProxyJump); its own `jump` is ignored
+    jump: Option<Box<SshConfig>>,
+    /// Keepalive interval in seconds; 0 disables keepalives
+    keepalive_secs: Option<u64>,
+    #[serde(default)]
+    forwards: Vec<ForwardSpec>,
+}
+
+fn default_cols() -> u32 {
+    80
+}
+
+fn default_rows() -> u32 {
+    24
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -101,6 +192,12 @@ pub struct FtpConfig {
     port:     u16,
     username: Option<String>,
     password: Option<String>,
+    /// Explicit FTPS (AUTH TLS) for the control and data connections
+    #[serde(default)]
+    tls: bool,
+    /// For servers with self-signed certificates — opt-in, off by default
+    #[serde(default)]
+    accept_invalid_certs: bool,
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -122,11 +219,12 @@ const HOST_KEY_PROMPT_TIMEOUT: Duration = Duration::from_secs(300);
 
 static HOST_KEY_PROMPT_SEQ: AtomicU64 = AtomicU64::new(1);
 
-struct ClientHandler {
+pub(crate) struct ClientHandler {
     app: AppHandle,
     host: String,
     port: u16,
     prompts: Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>,
+    remote_forwards: RemoteForwards,
 }
 
 impl ClientHandler {
@@ -136,6 +234,7 @@ impl ClientHandler {
             host: host.to_string(),
             port,
             prompts: hostkey_state.0.clone(),
+            remote_forwards: RemoteForwards::default(),
         }
     }
 }
@@ -152,6 +251,20 @@ struct HostKeyPrompt {
 
 impl client::Handler for ClientHandler {
     type Error = anyhow::Error;
+
+    /// The server opened a channel for one of our remote (-R) forwards.
+    fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        _connected_address: &str,
+        connected_port: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        _session: &mut client::Session,
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> + Send {
+        forward::accept_remote(channel, connected_port, &self.remote_forwards);
+        async { Ok(()) }
+    }
 
     /// Verifies the server key against ~/.ssh/known_hosts (shared with OpenSSH).
     /// Known key → accept; changed key → refuse; unknown key → ask the user and
@@ -263,6 +376,100 @@ async fn ssh_ping(
     Ok(started.elapsed().as_millis() as u64)
 }
 
+// ─── SSH connection setup ─────────────────────────────────────────────────────
+
+const SSH_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+const DEFAULT_KEEPALIVE_SECS: u64 = 30;
+/// Missed keepalive replies before the connection is considered dead
+const KEEPALIVE_MAX: usize = 3;
+
+fn ssh_client_config(keepalive_secs: Option<u64>) -> Arc<client::Config> {
+    let secs = keepalive_secs.unwrap_or(DEFAULT_KEEPALIVE_SECS);
+    Arc::new(client::Config {
+        keepalive_interval: (secs > 0).then(|| Duration::from_secs(secs.max(5))),
+        keepalive_max: KEEPALIVE_MAX,
+        ..Default::default()
+    })
+}
+
+async fn tcp_connect(host: &str, port: u16) -> anyhow::Result<tokio::net::TcpStream> {
+    let stream = tokio::time::timeout(SSH_CONNECT_TIMEOUT, tokio::net::TcpStream::connect((host, port)))
+        .await
+        .map_err(|_| anyhow::anyhow!("Connection to {host}:{port} timed out"))?
+        .map_err(|e| anyhow::anyhow!("Failed to connect to {host}:{port}: {e}"))?;
+    let _ = stream.set_nodelay(true);
+    Ok(stream)
+}
+
+/// An authenticated SSH connection, possibly tunnelled through a jump host.
+struct SshLink {
+    handle: Handle<ClientHandler>,
+    /// Must outlive `handle`: the target connection runs inside it
+    jump: Option<Handle<ClientHandler>>,
+    remote_forwards: RemoteForwards,
+}
+
+async fn open_ssh(
+    app: &AppHandle,
+    tab_id: &str,
+    config: &SshConfig,
+    kbd_state: &Arc<Mutex<HashMap<String, oneshot::Sender<Vec<String>>>>>,
+    hostkey_state: &HostKeyState,
+) -> anyhow::Result<SshLink> {
+    let ssh_cfg = ssh_client_config(config.keepalive_secs);
+    let handler = ClientHandler::new(app, &config.host, config.port, hostkey_state);
+    let remote_forwards = handler.remote_forwards.clone();
+    let username = config.username.clone().unwrap_or_else(|| "root".to_string());
+
+    let (mut handle, jump) = match &config.jump {
+        None => {
+            let stream = tcp_connect(&config.host, config.port).await?;
+            (client::connect_stream(ssh_cfg, stream, handler).await?, None)
+        }
+        Some(jump) => {
+            let label = format!("jump host {}", jump.host);
+            let jump_user = jump.username.clone().unwrap_or_else(|| "root".to_string());
+            let stream = tcp_connect(&jump.host, jump.port)
+                .await
+                .map_err(|e| anyhow::anyhow!("{label}: {e}"))?;
+            let jump_handler = ClientHandler::new(app, &jump.host, jump.port, hostkey_state);
+            let mut jump_handle = client::connect_stream(ssh_cfg.clone(), stream, jump_handler)
+                .await
+                .map_err(|e| anyhow::anyhow!("{label}: {e}"))?;
+            authenticate(&mut jump_handle, &jump_user, jump, app, tab_id, kbd_state, Some(&label))
+                .await
+                .map_err(|e| anyhow::anyhow!("{label}: {e}"))?;
+
+            let channel = jump_handle
+                .channel_open_direct_tcpip(config.host.as_str(), config.port as u32, "127.0.0.1", 0)
+                .await
+                .map_err(|e| {
+                    anyhow::anyhow!("{label} can't reach {}:{}: {e}", config.host, config.port)
+                })?;
+            let handle = client::connect_stream(ssh_cfg, channel.into_stream(), handler).await?;
+            (handle, Some(jump_handle))
+        }
+    };
+
+    authenticate(&mut handle, &username, config, app, tab_id, kbd_state, None).await?;
+    Ok(SshLink { handle, jump, remote_forwards })
+}
+
+/// Why an interactive SSH/terminal session ended — `lost` means the connection
+/// dropped (worth reconnecting), otherwise the remote side closed it on purpose.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ClosedEvent {
+    pub lost: bool,
+    pub message: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SshConnected {
+    forwards: Vec<ForwardStatus>,
+}
+
 // ─── SSH Commands ─────────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -273,24 +480,15 @@ async fn ssh_connect(
     ssh_state: State<'_, SshState>,
     kbd_state: State<'_, KbdState>,
     hostkey_state: State<'_, HostKeyState>,
-) -> Result<String, String> {
+) -> Result<SshConnected, String> {
     if let Some(conn) = ssh_state.0.lock().await.remove(&tab_id) {
         let _ = conn.cmd_tx.send(SshCmd::Disconnect).await;
     }
 
-    let addr = (config.host.as_str(), config.port);
-    let ssh_cfg = Arc::new(client::Config::default());
-    let handler = ClientHandler::new(&app, &config.host, config.port, &hostkey_state);
-
-    let mut handle = client::connect(ssh_cfg, addr, handler)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let username = config.username.clone().unwrap_or_else(|| "root".to_string());
-
-    authenticate(&mut handle, &username, &config, &app, &tab_id, &kbd_state.0)
-        .await
-        .map_err(|e| e.to_string())?;
+    let SshLink { handle, jump, remote_forwards } =
+        open_ssh(&app, &tab_id, &config, &kbd_state.0, &hostkey_state)
+            .await
+            .map_err(|e| e.to_string())?;
 
     let mut channel = handle.channel_open_session().await.map_err(|e| e.to_string())?;
     channel
@@ -300,56 +498,67 @@ async fn ssh_connect(
     channel.request_shell(false).await.map_err(|e| e.to_string())?;
 
     let handle = Arc::new(handle);
+    let (forward_tasks, forwards) = forward::start(handle.clone(), &config.forwards, &remote_forwards).await;
+
+    let conn_id = SSH_CONN_SEQ.fetch_add(1, AtomicOrdering::Relaxed);
     let (cmd_tx, mut cmd_rx) = mpsc::channel::<SshCmd>(32);
     ssh_state
         .0
         .lock()
         .await
-        .insert(tab_id.clone(), SshConn { cmd_tx, handle: handle.clone() });
+        .insert(tab_id.clone(), SshConn { id: conn_id, cmd_tx, handle: handle.clone() });
 
-    let app2 = app.clone();
-    let tab_id2 = tab_id.clone();
     let ssh_state2 = ssh_state.0.clone();
 
     tokio::spawn(async move {
-        let _session = handle; // keep session alive
-        loop {
+        // Keep the session, the jump host and the forwards alive with the shell
+        let _session = handle;
+        let _jump = jump;
+        let _forwards = forward_tasks;
+        let data_event = format!("ssh_data_{tab_id}");
+        let mut utf8 = Utf8Stream::default();
+        let mut exit_status: Option<u32> = None;
+
+        let closed = loop {
             tokio::select! {
                 cmd = cmd_rx.recv() => match cmd {
                     Some(SshCmd::Input(data)) => { let _ = channel.data(data.as_bytes()).await; }
                     Some(SshCmd::Resize { cols, rows }) => {
                         let _ = channel.window_change(cols, rows, 0, 0).await;
                     }
-                    Some(SshCmd::Disconnect) | None => { let _ = channel.close().await; break; }
+                    // Closed by the user — nobody to tell
+                    Some(SshCmd::Disconnect) | None => { let _ = channel.close().await; break None; }
                 },
                 msg = channel.wait() => match msg {
-                    Some(ChannelMsg::Data { ref data }) => {
-                        let _ = app2.emit(
-                            &format!("ssh_data_{}", tab_id2),
-                            String::from_utf8_lossy(data).to_string(),
-                        );
+                    Some(ChannelMsg::Data { ref data }) | Some(ChannelMsg::ExtendedData { ref data, .. }) => {
+                        let _ = app.emit(&data_event, utf8.decode(data));
                     }
-                    Some(ChannelMsg::ExtendedData { ref data, .. }) => {
-                        let _ = app2.emit(
-                            &format!("ssh_data_{}", tab_id2),
-                            String::from_utf8_lossy(data).to_string(),
-                        );
-                    }
-                    None
-                    | Some(ChannelMsg::Eof)
-                    | Some(ChannelMsg::Close)
-                    | Some(ChannelMsg::ExitStatus { .. }) => {
-                        let _ = app2.emit(&format!("ssh_closed_{}", tab_id2), ());
-                        break;
-                    }
+                    Some(ChannelMsg::ExitStatus { exit_status: code }) => exit_status = Some(code),
+                    Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) => break Some(ClosedEvent {
+                        lost: false,
+                        message: exit_status.map(|c| format!("Session ended (exit code {c})")),
+                    }),
+                    // The SSH connection itself is gone: network drop or keepalive timeout
+                    None => break Some(ClosedEvent {
+                        lost: exit_status.is_none(),
+                        message: if exit_status.is_none() { Some("Connection lost".into()) } else { None },
+                    }),
                     _ => {}
                 }
             }
+        };
+
+        let mut map = ssh_state2.lock().await;
+        if map.get(&tab_id).is_some_and(|c| c.id == conn_id) {
+            map.remove(&tab_id);
         }
-        ssh_state2.lock().await.remove(&tab_id2);
+        drop(map);
+        if let Some(event) = closed {
+            let _ = app.emit(&format!("ssh_closed_{tab_id}"), event);
+        }
     });
 
-    Ok("connected".to_string())
+    Ok(SshConnected { forwards })
 }
 
 #[tauri::command]
@@ -399,6 +608,8 @@ async fn ssh_keyboard_response(
 
 // ─── SSH auth helpers ─────────────────────────────────────────────────────────
 
+/// `label` names the host in credential prompts when it isn't the tab's own
+/// host (the jump host).
 async fn authenticate(
     handle: &mut Handle<ClientHandler>,
     username: &str,
@@ -406,6 +617,7 @@ async fn authenticate(
     app: &AppHandle,
     tab_id: &str,
     kbd_state: &Arc<Mutex<HashMap<String, oneshot::Sender<Vec<String>>>>>,
+    label: Option<&str>,
 ) -> anyhow::Result<()> {
     // Key-based auth. In this mode the session's password field holds the key passphrase.
     if config.auth_mode.as_deref() == Some("key") {
@@ -414,8 +626,9 @@ async fn authenticate(
             .as_deref()
             .filter(|p| !p.trim().is_empty())
             .ok_or_else(|| anyhow::anyhow!("No private key file specified"))?;
-        let key = load_private_key(key_path, config.password.as_deref(), app, tab_id, kbd_state)
-            .await?;
+        let key =
+            load_private_key(key_path, config.password.as_deref(), app, tab_id, kbd_state, label)
+                .await?;
         let key_with_alg = PrivateKeyWithHashAlg::new(Arc::new(key), None);
         match handle.authenticate_publickey(username, key_with_alg).await? {
             AuthResult::Success => return Ok(()),
@@ -439,7 +652,7 @@ async fn authenticate(
     }
 
     // No credentials — ask frontend via keyboard-interactive prompts
-    kbd_with_frontend(handle, username, app, tab_id, kbd_state).await
+    kbd_with_frontend(handle, username, app, tab_id, kbd_state, label).await
 }
 
 async fn kbd_with_password(
@@ -470,6 +683,7 @@ async fn load_private_key(
     app: &AppHandle,
     tab_id: &str,
     kbd_state: &Arc<Mutex<HashMap<String, oneshot::Sender<Vec<String>>>>>,
+    label: Option<&str>,
 ) -> anyhow::Result<russh::keys::PrivateKey> {
     let text = std::fs::read_to_string(key_path)
         .map_err(|e| anyhow::anyhow!("Failed to read key {key_path}: {e}"))?;
@@ -497,8 +711,9 @@ async fn load_private_key(
         } else {
             format!("Wrong passphrase. Passphrase for key '{file_name}':")
         };
-        let answers = ask_frontend(app, tab_id, kbd_state, vec![KbdPrompt { prompt, echo: false }])
-            .await?;
+        let answers =
+            ask_frontend(app, tab_id, kbd_state, vec![KbdPrompt { prompt, echo: false }], label)
+                .await?;
         let pass = answers.into_iter().next().unwrap_or_default();
         if pass.is_empty() {
             anyhow::bail!("Key passphrase not entered");
@@ -521,11 +736,18 @@ async fn ask_frontend(
     app: &AppHandle,
     tab_id: &str,
     kbd_state: &Arc<Mutex<HashMap<String, oneshot::Sender<Vec<String>>>>>,
-    prompts: Vec<KbdPrompt>,
+    mut prompts: Vec<KbdPrompt>,
+    label: Option<&str>,
 ) -> anyhow::Result<Vec<String>> {
     #[derive(Serialize, Clone)]
     struct KbdPayload {
         prompts: Vec<KbdPrompt>,
+    }
+
+    if let Some(label) = label {
+        for p in &mut prompts {
+            p.prompt = format!("[{label}] {}", p.prompt);
+        }
     }
 
     let (tx, rx) = oneshot::channel::<Vec<String>>();
@@ -540,6 +762,7 @@ async fn kbd_with_frontend(
     app: &AppHandle,
     tab_id: &str,
     kbd_state: &Arc<Mutex<HashMap<String, oneshot::Sender<Vec<String>>>>>,
+    label: Option<&str>,
 ) -> anyhow::Result<()> {
     let mut resp = handle.authenticate_keyboard_interactive_start(username, None).await?;
     loop {
@@ -553,7 +776,7 @@ async fn kbd_with_frontend(
                     .iter()
                     .map(|p| KbdPrompt { prompt: p.prompt.clone(), echo: p.echo })
                     .collect();
-                let answers = ask_frontend(app, tab_id, kbd_state, prompts).await?;
+                let answers = ask_frontend(app, tab_id, kbd_state, prompts, label).await?;
                 resp = handle.authenticate_keyboard_interactive_respond(answers).await?;
             }
         }
@@ -801,15 +1024,7 @@ async fn sftp_connect(
 ) -> Result<String, String> {
     sftp_state.0.lock().await.remove(&tab_id);
 
-    let addr = (config.host.as_str(), config.port);
-    let ssh_cfg = Arc::new(client::Config::default());
-    let handler = ClientHandler::new(&app, &config.host, config.port, &hostkey_state);
-    let mut handle = client::connect(ssh_cfg, addr, handler)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let username = config.username.clone().unwrap_or_else(|| "root".to_string());
-    authenticate(&mut handle, &username, &config, &app, &tab_id, &kbd_state.0)
+    let SshLink { handle, jump, .. } = open_ssh(&app, &tab_id, &config, &kbd_state.0, &hostkey_state)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -819,7 +1034,7 @@ async fn sftp_connect(
 
     sftp_state.0.lock().await.insert(
         tab_id,
-        SftpConn { sftp: Arc::new(sftp), handle: Arc::new(handle) },
+        SftpConn { sftp: Arc::new(sftp), handle: Arc::new(handle), _jump: jump },
     );
 
     Ok("connected".to_string())
@@ -873,41 +1088,45 @@ async fn sftp_download(
     remote_path: String,
     local_path: String,
     sftp_state: State<'_, SftpState>,
+    cancel: State<'_, TransferCancel>,
 ) -> Result<(), String> {
     let sftp = get_sftp(&sftp_state, &tab_id).await?;
+    cancel.reset(&tab_id);
 
     let meta = sftp.metadata(&remote_path).await.map_err(|e| e.to_string())?;
-    let total_size = meta.size.unwrap_or(0);
     let mut remote_file = sftp.open(&remote_path).await.map_err(|e| e.to_string())?;
-
     let mut local_file =
         tokio::fs::File::create(&local_path).await.map_err(|e| e.to_string())?;
+    let mut progress = Progress::new(
+        &app,
+        format!("sftp_progress_{tab_id}"),
+        file_name_of(&remote_path),
+        "download",
+        meta.size.unwrap_or(0),
+    );
     let mut buf = vec![0u8; 65536];
-    let mut transferred = 0u64;
-    let file_name = std::path::Path::new(&remote_path)
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
 
-    loop {
-        let n = remote_file.read(&mut buf).await.map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
+    let result: Result<(), String> = async {
+        loop {
+            if cancel.is_cancelled(&tab_id) {
+                return Err(CANCELLED.to_string());
+            }
+            let n = remote_file.read(&mut buf).await.map_err(|e| e.to_string())?;
+            if n == 0 {
+                return local_file.flush().await.map_err(|e| e.to_string());
+            }
+            local_file.write_all(&buf[..n]).await.map_err(|e| e.to_string())?;
+            progress.add(n);
         }
-        local_file.write_all(&buf[..n]).await.map_err(|e| e.to_string())?;
-        transferred += n as u64;
-        let _ = app.emit(
-            &format!("sftp_progress_{}", tab_id),
-            serde_json::json!({
-                "transferred": transferred,
-                "total": total_size,
-                "name": file_name,
-                "direction": "download"
-            }),
-        );
     }
+    .await;
 
-    Ok(())
+    if result.is_err() {
+        // Don't leave a truncated file behind
+        drop(local_file);
+        let _ = tokio::fs::remove_file(&local_path).await;
+    }
+    result
 }
 
 #[tauri::command]
@@ -917,42 +1136,43 @@ async fn sftp_upload(
     local_path: String,
     remote_path: String,
     sftp_state: State<'_, SftpState>,
+    cancel: State<'_, TransferCancel>,
 ) -> Result<(), String> {
     let sftp = get_sftp(&sftp_state, &tab_id).await?;
+    cancel.reset(&tab_id);
 
-    let local_meta = tokio::fs::metadata(&local_path).await.map_err(|e| e.to_string())?;
-    let total_size = local_meta.len();
-    let file_name = std::path::Path::new(&local_path)
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
-
+    let total = tokio::fs::metadata(&local_path).await.map_err(|e| e.to_string())?.len();
     let mut local_file = tokio::fs::File::open(&local_path).await.map_err(|e| e.to_string())?;
     let mut remote_file = sftp.create(&remote_path).await.map_err(|e| e.to_string())?;
-
+    let mut progress = Progress::new(
+        &app,
+        format!("sftp_progress_{tab_id}"),
+        file_name_of(&local_path),
+        "upload",
+        total,
+    );
     let mut buf = vec![0u8; 65536];
-    let mut transferred = 0u64;
 
-    loop {
-        let n = local_file.read(&mut buf).await.map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
+    let result: Result<(), String> = async {
+        loop {
+            if cancel.is_cancelled(&tab_id) {
+                return Err(CANCELLED.to_string());
+            }
+            let n = local_file.read(&mut buf).await.map_err(|e| e.to_string())?;
+            if n == 0 {
+                return Ok(());
+            }
+            remote_file.write_all(&buf[..n]).await.map_err(|e| e.to_string())?;
+            progress.add(n);
         }
-        remote_file.write_all(&buf[..n]).await.map_err(|e| e.to_string())?;
-        transferred += n as u64;
-        let _ = app.emit(
-            &format!("sftp_progress_{}", tab_id),
-            serde_json::json!({
-                "transferred": transferred,
-                "total": total_size,
-                "name": file_name,
-                "direction": "upload"
-            }),
-        );
     }
-    remote_file.shutdown().await.map_err(|e| e.to_string())?;
+    .await;
 
-    Ok(())
+    let closed = remote_file.shutdown().await.map_err(|e| e.to_string());
+    if result.is_err() {
+        let _ = sftp.remove_file(&remote_path).await;
+    }
+    result.and(closed)
 }
 
 #[tauri::command]
@@ -1165,7 +1385,7 @@ fn parse_ftp_entry(line: &str, parent_path: &str) -> Option<FileEntry> {
 
 /// Deletes a remote FTP directory with all of its contents (blocking).
 /// Relies on the Unix-style LIST parser; symlinks are removed, never followed.
-fn ftp_remove_tree(ftp: &mut FtpStream, path: &str) -> Result<(), String> {
+fn ftp_remove_tree(ftp: &mut NativeTlsFtpStream, path: &str) -> Result<(), String> {
     let lines = ftp.list(Some(path)).map_err(|e| format!("{path}: {e}"))?;
     for entry in lines.iter().filter_map(|l| parse_ftp_entry(l, path)) {
         if entry.is_dir && !entry.is_symlink {
@@ -1211,8 +1431,20 @@ async fn ftp_connect(
         Some(u) => (u.to_string(), config.password.clone().unwrap_or_default()),
     };
 
+    let host = config.host.clone();
+    let (tls, accept_invalid_certs) = (config.tls, config.accept_invalid_certs);
+
     let conn = tokio::task::spawn_blocking(move || -> Result<FtpConn, String> {
-        let mut ftp = FtpStream::connect(&addr).map_err(|e| e.to_string())?;
+        let mut ftp = NativeTlsFtpStream::connect(&addr).map_err(|e| e.to_string())?;
+        if tls {
+            let connector = native_tls::TlsConnector::builder()
+                .danger_accept_invalid_certs(accept_invalid_certs)
+                .build()
+                .map_err(|e| e.to_string())?;
+            ftp = ftp
+                .into_secure(NativeTlsConnector::from(connector), &host)
+                .map_err(|e| format!("TLS negotiation failed: {e}"))?;
+        }
         ftp.login(&username, &password).map_err(|e| e.to_string())?;
         Ok(FtpConn { inner: ftp })
     })
@@ -1309,41 +1541,52 @@ async fn ftp_download(
     remote_path: String,
     local_path: String,
     ftp_state: State<'_, FtpState>,
+    cancel: State<'_, TransferCancel>,
 ) -> Result<(), String> {
     let conn = take_ftp(&ftp_state, &tab_id).await?;
-    let file_name = std::path::Path::new(&remote_path)
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
-    let tab_id_ev = tab_id.clone();
+    cancel.reset(&tab_id);
+    let cancel = cancel.inner().clone();
+    let tab = tab_id.clone();
 
     let (result, conn) = tokio::task::spawn_blocking(move || {
         let FtpConn { mut inner } = conn;
         let r: Result<(), String> = (|| {
-            let total_size = inner.size(&remote_path).map(|s| s as u64).unwrap_or(0);
+            let total = inner.size(&remote_path).map(|s| s as u64).unwrap_or(0);
+            let mut progress = Progress::new(
+                &app,
+                format!("ftp_progress_{tab}"),
+                file_name_of(&remote_path),
+                "download",
+                total,
+            );
             let mut stream = inner.retr_as_stream(&remote_path).map_err(|e| e.to_string())?;
-            let mut local_file =
-                std::fs::File::create(&local_path).map_err(|e| e.to_string())?;
+            let mut local_file = std::fs::File::create(&local_path).map_err(|e| e.to_string())?;
             let mut buf = [0u8; 65536];
-            let mut transferred = 0u64;
-            loop {
-                let n = stream.read(&mut buf).map_err(|e| e.to_string())?;
-                if n == 0 { break; }
-                std::io::Write::write_all(&mut local_file, &buf[..n])
-                    .map_err(|e| e.to_string())?;
-                transferred += n as u64;
-                let _ = app.emit(
-                    &format!("ftp_progress_{}", tab_id_ev),
-                    serde_json::json!({
-                        "transferred": transferred,
-                        "total": total_size,
-                        "name": file_name,
-                        "direction": "download",
-                    }),
-                );
+            let copied: Result<(), String> = loop {
+                if cancel.is_cancelled(&tab) {
+                    break Err(CANCELLED.to_string());
+                }
+                match stream.read(&mut buf) {
+                    Ok(0) => break Ok(()),
+                    Ok(n) => {
+                        if let Err(e) = std::io::Write::write_all(&mut local_file, &buf[..n]) {
+                            break Err(e.to_string());
+                        }
+                        progress.add(n);
+                    }
+                    Err(e) => break Err(e.to_string()),
+                }
+            };
+            match copied {
+                Ok(()) => inner.finalize_retr_stream(stream).map_err(|e| e.to_string()),
+                Err(e) => {
+                    // ABOR keeps the control connection in sync for the next command
+                    let _ = inner.abort(stream);
+                    drop(local_file);
+                    let _ = std::fs::remove_file(&local_path);
+                    Err(e)
+                }
             }
-            inner.finalize_retr_stream(stream).map_err(|e| e.to_string())?;
-            Ok(())
         })();
         (r, FtpConn { inner })
     })
@@ -1361,57 +1604,48 @@ async fn ftp_upload(
     local_path: String,
     remote_path: String,
     ftp_state: State<'_, FtpState>,
+    cancel: State<'_, TransferCancel>,
 ) -> Result<(), String> {
     let conn = take_ftp(&ftp_state, &tab_id).await?;
-    let file_name = std::path::Path::new(&local_path)
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
-    let tab_id_ev = tab_id.clone();
+    cancel.reset(&tab_id);
+    let cancel = cancel.inner().clone();
+    let tab = tab_id.clone();
 
     let (result, conn) = tokio::task::spawn_blocking(move || {
         let FtpConn { mut inner } = conn;
         let r: Result<(), String> = (|| {
-            let meta =
-                std::fs::metadata(&local_path).map_err(|e| e.to_string())?;
-            let total_size = meta.len();
-            let file =
-                std::fs::File::open(&local_path).map_err(|e| e.to_string())?;
-
-            struct ProgressReader {
-                inner: std::fs::File,
-                transferred: u64,
-                total: u64,
-                app: AppHandle,
-                tab_id: String,
-                name: String,
-            }
-            impl Read for ProgressReader {
-                fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-                    let n = self.inner.read(buf)?;
-                    self.transferred += n as u64;
-                    let _ = self.app.emit(
-                        &format!("ftp_progress_{}", self.tab_id),
-                        serde_json::json!({
-                            "transferred": self.transferred,
-                            "total": self.total,
-                            "name": self.name,
-                            "direction": "upload",
-                        }),
-                    );
-                    Ok(n)
+            let total = std::fs::metadata(&local_path).map_err(|e| e.to_string())?.len();
+            let mut file = std::fs::File::open(&local_path).map_err(|e| e.to_string())?;
+            let mut progress = Progress::new(
+                &app,
+                format!("ftp_progress_{tab}"),
+                file_name_of(&local_path),
+                "upload",
+                total,
+            );
+            let mut stream = inner.put_with_stream(&remote_path).map_err(|e| e.to_string())?;
+            let mut buf = [0u8; 65536];
+            let copied: Result<(), String> = loop {
+                if cancel.is_cancelled(&tab) {
+                    break Err(CANCELLED.to_string());
                 }
-            }
-
-            let mut reader = ProgressReader {
-                inner: file,
-                transferred: 0,
-                total: total_size,
-                app,
-                tab_id: tab_id_ev,
-                name: file_name,
+                match file.read(&mut buf) {
+                    Ok(0) => break Ok(()),
+                    Ok(n) => {
+                        if let Err(e) = std::io::Write::write_all(&mut stream, &buf[..n]) {
+                            break Err(e.to_string());
+                        }
+                        progress.add(n);
+                    }
+                    Err(e) => break Err(e.to_string()),
+                }
             };
-            inner.put_file(&remote_path, &mut reader).map(|_| ()).map_err(|e| e.to_string())
+            // Closing the data connection ends the STOR either way
+            let finalized = inner.finalize_put_stream(stream).map_err(|e| e.to_string());
+            if copied.is_err() {
+                let _ = inner.rm(&remote_path); // partial upload
+            }
+            copied.and(finalized)
         })();
         (r, FtpConn { inner })
     })
@@ -1420,6 +1654,37 @@ async fn ftp_upload(
 
     ftp_state.0.lock().await.insert(tab_id, conn);
     result
+}
+
+/// Cancels the transfer running in this tab (the frontend stops its queue).
+#[tauri::command]
+async fn transfer_cancel(tab_id: String, cancel: State<'_, TransferCancel>) -> Result<(), String> {
+    cancel.0.lock().unwrap_or_else(|e| e.into_inner()).insert(tab_id);
+    Ok(())
+}
+
+/// Closes every connection. Called when the UI (re)starts: after a webview reload
+/// the old tabs are gone, but their connections would otherwise keep running and
+/// keep holding forwarded ports.
+#[tauri::command]
+async fn connections_reset(
+    ssh_state: State<'_, SshState>,
+    sftp_state: State<'_, SftpState>,
+    ftp_state: State<'_, FtpState>,
+    term_state: State<'_, TermState>,
+) -> Result<(), String> {
+    for (_, conn) in ssh_state.0.lock().await.drain() {
+        let _ = conn.cmd_tx.send(SshCmd::Disconnect).await;
+    }
+    sftp_state.0.lock().await.clear();
+    let ftp: Vec<FtpConn> = ftp_state.0.lock().await.drain().map(|(_, c)| c).collect();
+    tokio::task::spawn_blocking(move || {
+        for FtpConn { mut inner } in ftp {
+            let _ = inner.quit();
+        }
+    });
+    term::disconnect_all(&term_state).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -1590,6 +1855,7 @@ pub fn run() {
         .manage(HostKeyState(Arc::new(Mutex::new(HashMap::new()))))
         .manage(SecretCache::default())
         .manage(TermState::default())
+        .manage(TransferCancel::default())
         .invoke_handler(tauri::generate_handler![
             ssh_connect,
             ssh_hostkey_response,
@@ -1610,6 +1876,8 @@ pub fn run() {
             sessions_save,
             import_read_file,
             export_write_file,
+            transfer_cancel,
+            connections_reset,
             sftp_connect,
             sftp_home_dir,
             sftp_list_dir,

@@ -21,7 +21,8 @@ tokio = { version = "1", features = ["full"] }
 russh = { version = "=0.60.3", default-features = false, features = ["ring", "rsa", "flate2"] }
 anyhow = "1"
 russh-sftp = "2.3.0"
-suppaftp  = { version = "5", default-features = false }
+suppaftp  = { version = "5", default-features = false, features = ["native-tls"] }
+native-tls = "0.2"
 serialport = "4.10"
 
 # OS credential store for saved session passwords

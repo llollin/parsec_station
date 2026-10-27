@@ -120,6 +120,14 @@
                 <label class="field__label">Key Passphrase <span class="field__hint">optional — asked on connect if empty</span></label>
                 <input v-model="form.password" class="field__input" type="password" placeholder="••••••••" autocomplete="off" />
               </div>
+
+              <div class="field field--span2">
+                <label class="field__label">Jump Host <span class="field__hint">connect through another saved SSH session</span></label>
+                <select v-model="jumpSessionId" class="field__input">
+                  <option value="">None — connect directly</option>
+                  <option v-for="j in jumpOptions" :key="j.id" :value="j.id">{{ j.label }}</option>
+                </select>
+              </div>
             </template>
 
             <template v-if="form.type === 'ftp'">
@@ -132,6 +140,19 @@
               <div v-if="!ftpAnonymous" class="field field--span2">
                 <label class="field__label">Password</label>
                 <input v-model="form.password" class="field__input" type="password" placeholder="••••••••" />
+              </div>
+              <div class="field field--span2">
+                <label class="anon-label">
+                  <input type="checkbox" v-model="ftpTls" class="anon-checkbox" />
+                  Encrypt with TLS (explicit FTPS)
+                </label>
+                <label v-if="ftpTls" class="anon-label">
+                  <input type="checkbox" v-model="ftpAcceptInvalid" class="anon-checkbox" />
+                  Accept an untrusted certificate (self-signed servers)
+                </label>
+                <span v-if="ftpTls && ftpAcceptInvalid" class="field__error">
+                  The connection is encrypted, but the server's identity isn't checked.
+                </span>
               </div>
             </template>
 
@@ -146,6 +167,38 @@
               <label class="field__label">Description</label>
               <input v-model="form.description" class="field__input" placeholder="Optional note" />
             </div>
+          </div>
+
+          <!-- SSH port forwarding -->
+          <div v-if="form.type === 'ssh'" class="rdp-section">
+            <h3 class="rdp-section__title">Port Forwarding</h3>
+            <div v-for="(f, i) in forwards" :key="i" class="fwd-row">
+              <select v-model="f.kind" class="field__input fwd-row__kind" :title="FORWARD_HINTS[f.kind]">
+                <option value="local">Local</option>
+                <option value="remote">Remote</option>
+                <option value="dynamic">SOCKS</option>
+              </select>
+              <input
+                v-model.number="f.bindPort"
+                class="field__input fwd-row__port"
+                type="number" min="0" max="65535"
+                :placeholder="f.kind === 'remote' ? 'server port' : 'local port'"
+              />
+              <template v-if="f.kind !== 'dynamic'">
+                <span class="fwd-row__arrow">→</span>
+                <input
+                  v-model="f.destHost"
+                  class="field__input fwd-row__host"
+                  :placeholder="f.kind === 'local' ? 'host (as seen by server)' : 'localhost'"
+                />
+                <span class="fwd-row__colon">:</span>
+                <input v-model.number="f.destPort" class="field__input fwd-row__port" type="number" min="1" max="65535" placeholder="port" />
+              </template>
+              <span v-else class="fwd-row__note">SOCKS5 proxy on 127.0.0.1</span>
+              <button class="fwd-row__remove" title="Remove" @click="forwards.splice(i, 1)"><XIcon :size="12" /></button>
+            </div>
+            <p v-if="forwards.length" class="fwd-hint">{{ FORWARD_HINTS[forwards[forwards.length - 1].kind] }}</p>
+            <button class="fwd-add" @click="addForward"><PlusIcon :size="12" /> Add forward</button>
           </div>
 
           <!-- Serial line settings -->
@@ -293,9 +346,9 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import {
   XIcon, PlusCircleIcon, ZapIcon, PencilIcon as EditIcon,
-  TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, GlobeIcon, RefreshCwIcon,
+  TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, GlobeIcon, RefreshCwIcon, PlusIcon,
 } from 'lucide-vue-next'
-import type { SessionType, SessionGroup, RdpOptions, SerialOptions } from '@/types'
+import type { SessionType, SessionGroup, RdpOptions, SerialOptions, PortForward } from '@/types'
 import { SESSION_DEFAULTS, SERIAL_BAUD_RATES } from '@/types'
 import { useUiStore } from '@/stores/ui'
 import { useSessionsStore } from '@/stores/sessions'
@@ -309,6 +362,13 @@ const isEditMode = computed(() => ui.editSessionId !== null)
 
 const authMode    = ref<'password' | 'key'>('password')
 const ftpAnonymous = ref(true)
+const ftpTls = ref(false)
+const ftpAcceptInvalid = ref(false)
+
+function currentFtpOptions() {
+  if (form.value.type !== 'ftp' || !ftpTls.value) return undefined
+  return { tls: true, acceptInvalidCerts: ftpAcceptInvalid.value || undefined }
+}
 
 // The password field doubles as the key passphrase in key mode —
 // don't let a server password silently become a passphrase or vice versa
@@ -335,6 +395,44 @@ function defaultSerial(): Required<SerialOptions> {
 }
 
 const serial = ref(defaultSerial())
+
+// ── Jump host & port forwarding (SSH) ─────────────────────────────────────
+const jumpSessionId = ref('')
+const forwards = ref<PortForward[]>([])
+
+const FORWARD_HINTS: Record<PortForward['kind'], string> = {
+  local:   'Local: a port on this computer reaches host:port from the server — like ssh -L.',
+  remote:  'Remote: a port on the server reaches host:port on this computer — like ssh -R.',
+  dynamic: 'SOCKS: a SOCKS5 proxy on this computer that goes out through the server — like ssh -D.',
+}
+
+const jumpOptions = computed(() =>
+  sessions.allSessions
+    .filter(s => s.type === 'ssh' && s.id !== ui.editSessionId)
+    .map(s => ({ id: s.id, label: `${s.name} — ${s.username ? s.username + '@' : ''}${s.host}:${s.port}` })))
+
+function addForward() {
+  forwards.value.push({ kind: 'local', bindPort: 0, destHost: '', destPort: undefined })
+}
+
+function currentForwards(): PortForward[] | undefined {
+  if (form.value.type !== 'ssh') return undefined
+  const valid = forwards.value
+    .filter(f => f.bindPort > 0 || f.kind === 'remote')
+    .filter(f => f.kind === 'dynamic' || (f.destPort ?? 0) > 0)
+    .map(f => ({
+      kind: f.kind,
+      bindPort: Number(f.bindPort) || 0,
+      ...(f.kind === 'dynamic' ? {} : { destHost: f.destHost?.trim() || undefined, destPort: Number(f.destPort) }),
+    }))
+  return valid.length ? valid : undefined
+}
+
+function currentJump(): string | undefined {
+  return (form.value.type === 'ssh' || form.value.type === 'sftp') && jumpSessionId.value
+    ? jumpSessionId.value
+    : undefined
+}
 const serialPorts = ref<{ name: string; description: string }[]>([])
 const serialPortsLoading = ref(false)
 const serialPortsError = ref('')
@@ -401,6 +499,10 @@ watch(() => ui.editSessionId, (id) => {
   rdp.value = { ...defaultRdp(), ...s.rdpOptions }
   rdpUseGateway.value = !!s.rdpOptions?.gatewayHost
   serial.value = { ...defaultSerial(), ...s.serialOptions }
+  jumpSessionId.value = s.jumpSessionId ?? ''
+  ftpTls.value = !!s.ftpOptions?.tls
+  ftpAcceptInvalid.value = !!s.ftpOptions?.acceptInvalidCerts
+  forwards.value = (s.forwards ?? []).map(f => ({ ...f }))
   if (s.type === 'serial') loadSerialPorts()
 }, { immediate: true })
 
@@ -478,6 +580,10 @@ function resetForm() {
   rdp.value = defaultRdp()
   rdpUseGateway.value = false
   serial.value = defaultSerial()
+  jumpSessionId.value = ''
+  forwards.value = []
+  ftpTls.value = false
+  ftpAcceptInvalid.value = false
 }
 
 function currentSerialOptions(): SerialOptions | undefined {
@@ -497,13 +603,13 @@ function currentRdpOptions(): RdpOptions | undefined {
 
 function saveEdit() {
   if (!canSubmit.value || !ui.editSessionId) return
-  sessions.updateSession(ui.editSessionId, { ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions() })
+  sessions.updateSession(ui.editSessionId, { ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions(), jumpSessionId: currentJump(), forwards: currentForwards(), ftpOptions: currentFtpOptions() })
   closeDialog()
 }
 
 function saveAndClose() {
   if (!canSubmit.value) return
-  sessions.addSession({ ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions() })
+  sessions.addSession({ ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions(), jumpSessionId: currentJump(), forwards: currentForwards(), ftpOptions: currentFtpOptions() })
   closeDialog()
   resetForm()
 }
@@ -511,7 +617,7 @@ function saveAndClose() {
 function saveAndConnect() {
   if (!canSubmit.value) return
   const id = `s${Date.now()}`
-  const session = { ...form.value, id, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions(), status: 'idle' as const }
+  const session = { ...form.value, id, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions(), jumpSessionId: currentJump(), forwards: currentForwards(), ftpOptions: currentFtpOptions(), status: 'idle' as const }
   sessions.addSession(session)
   const stored = sessions.allSessions.find(s => s.id === id) ?? session as any
   tabs.open(stored)
@@ -667,6 +773,29 @@ function saveAndConnect() {
 .field__required { color: var(--color-danger); }
 .field__hint { font-weight: 400; color: var(--text-muted); margin-left: 4px; }
 .field__note { margin-top: 8px; font-size: 11px; color: var(--color-warning); }
+
+/* Port forwarding rows */
+.fwd-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.fwd-row .field__input { height: 30px; }
+.fwd-row__kind { width: 88px; flex-shrink: 0; }
+.fwd-row__port { width: 82px; flex-shrink: 0; }
+.fwd-row__host { flex: 1; min-width: 0; }
+.fwd-row__arrow, .fwd-row__colon { color: var(--text-muted); font-size: 12px; }
+.fwd-row__note { flex: 1; font-size: 11px; color: var(--text-muted); }
+.fwd-row__remove {
+  display: flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; flex-shrink: 0;
+  border-radius: var(--r-xs); color: var(--text-muted);
+}
+.fwd-row__remove:hover { color: var(--color-danger); background: var(--bg-hover); }
+.fwd-hint { margin: 2px 0 8px; font-size: 11px; color: var(--text-muted); }
+.fwd-add {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 28px; padding: 0 10px;
+  border-radius: var(--r-sm); border: 1px dashed var(--border-default);
+  font-size: 12px; color: var(--text-secondary);
+}
+.fwd-add:hover { color: var(--accent-blue); border-color: var(--accent-blue); }
 .field__error { font-size: 11px; color: var(--color-danger); }
 .spin { animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

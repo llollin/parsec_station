@@ -6,6 +6,15 @@
         <span class="term-toolbar__status-dot" :class="`dot--${tab.status}`" />
         <span class="term-toolbar__session">{{ tab.title }}</span>
         <span class="term-toolbar__host mono">{{ hostLabel }}</span>
+        <span
+          v-if="forwards.length"
+          class="term-forwards"
+          :class="{ 'term-forwards--warn': failedForwards }"
+          :title="forwardsTitle"
+        >
+          <ArrowLeftRightIcon :size="11" />
+          {{ forwards.length - failedForwards }}/{{ forwards.length }}
+        </span>
       </div>
       <div class="term-toolbar__right">
         <button class="term-btn" title="Copy selection (Ctrl+C)" @click="copySelection">
@@ -36,7 +45,7 @@
         >
           <UnplugIcon :size="13" />
         </button>
-        <button class="term-btn" title="Reconnect" @click="reconnect" v-if="tab.status === 'error'">
+        <button class="term-btn" title="Reconnect" @click="reconnect()" v-if="tab.status === 'error'">
           <RefreshCwIcon :size="13" />
         </button>
       </div>
@@ -120,8 +129,20 @@
       <div v-if="tab.status === 'error'" class="term-overlay term-error">
         <AlertCircleIcon :size="32" />
         <p class="term-error__msg">{{ errorMsg || 'Connection failed' }}</p>
-        <button class="term-error__retry" @click="reconnect">
-          <RefreshCwIcon :size="13" /> Retry
+        <template v-if="autoReconnect.secondsLeft !== null">
+          <p class="term-error__sub">
+            Reconnecting in {{ autoReconnect.secondsLeft }}s
+            · attempt {{ autoReconnect.attempt }} of {{ settings.reconnectAttempts }}
+          </p>
+          <div class="term-error__actions">
+            <button class="term-error__retry" @click="reconnect()">
+              <RefreshCwIcon :size="13" /> Reconnect now
+            </button>
+            <button class="term-error__cancel" @click="stopAutoReconnect">Cancel</button>
+          </div>
+        </template>
+        <button v-else class="term-error__retry" @click="reconnect()">
+          <RefreshCwIcon :size="13" /> {{ isSerial ? 'Reopen' : 'Reconnect' }}
         </button>
       </div>
 
@@ -157,19 +178,22 @@ import { SearchAddon, type ISearchOptions } from '@xterm/addon-search'
 import {
   CopyIcon, ClipboardIcon, MinusSquareIcon, PlusSquareIcon,
   UnplugIcon, AlertCircleIcon, RefreshCwIcon, EraserIcon,
-  KeyIcon, LogInIcon, SearchIcon, ChevronUpIcon, ChevronDownIcon, XIcon,
+  KeyIcon, LogInIcon, SearchIcon, ChevronUpIcon, ChevronDownIcon, XIcon, ArrowLeftRightIcon,
 } from 'lucide-vue-next'
 import type { Tab } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
 import { useSessionsStore } from '@/stores/sessions'
+import { useSettingsStore } from '@/stores/settings'
+import { buildSshConfig } from '@/utils/sshConfig'
 
 const props = defineProps<{ tab: Tab }>()
 const tabs     = useTabsStore()
 const sessions = useSessionsStore()
+const { settings } = useSettingsStore()
 
 const termEl    = ref<HTMLElement>()
 const contentEl = ref<HTMLElement>()
-const fontSize  = ref(13)
+const fontSize  = ref(settings.fontSize)
 const errorMsg  = ref('')
 const isTauri   = '__TAURI_INTERNALS__' in window
 
@@ -195,6 +219,13 @@ const connectingDetails = computed(() => {
   }
   return `${t.username && isSsh ? `as ${t.username} · ` : ''}port ${t.port}`
 })
+
+// Port forwards reported by ssh_connect
+interface ForwardStatus { label: string; ok: boolean; error?: string | null }
+const forwards = ref<ForwardStatus[]>([])
+const failedForwards = computed(() => forwards.value.filter(f => !f.ok).length)
+const forwardsTitle = computed(() =>
+  forwards.value.map(f => `${f.ok ? '✓' : '✗'} ${f.label}${f.error ? ` — ${f.error}` : ''}`).join('\n'))
 
 // Keyboard-interactive state
 const kbdPrompts = ref<{ prompt: string; echo: boolean }[]>([])
@@ -267,12 +298,12 @@ function createTerminal() {
       brightCyan:    '#56d4dd',
       brightWhite:   '#f0f6fc',
     },
-    fontFamily: '"JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace',
+    fontFamily:  settings.fontFamily,
     fontSize:    fontSize.value,
     lineHeight:  1.2,
-    cursorBlink: true,
-    cursorStyle: 'block',
-    scrollback:  5000,
+    cursorBlink: settings.cursorBlink,
+    cursorStyle: settings.cursorStyle,
+    scrollback:  settings.scrollback,
     allowProposedApi: true,
   })
 
@@ -299,6 +330,11 @@ function createTerminal() {
   term.onData((data) => {
     sendInput(data)
   })
+
+  term.onSelectionChange(() => {
+    const sel = term?.getSelection()
+    if (settings.copyOnSelect && sel) navigator.clipboard.writeText(sel).catch(() => {})
+  })
 }
 
 // ── Connect / disconnect ────────────────────────────────────────────────────
@@ -320,19 +356,45 @@ function openConnection(): Promise<unknown> {
       config: { path: t.host, baudRate: t.port, ...t.serialOptions },
     })
   }
-  return invoke('ssh_connect', {
+  return invoke<{ forwards: ForwardStatus[] }>('ssh_connect', {
     tabId: t.id,
-    config: {
-      host:     t.host,
-      port:     t.port,
-      username: t.username,
-      password: t.password,
-      keyPath:  t.keyPath,
-      authMode: t.authMode,
-      cols:     term!.cols,
-      rows:     term!.rows,
-    },
-  })
+    config: buildSshConfig(t, { cols: term!.cols, rows: term!.rows, forwards: true }),
+  }).then(r => { forwards.value = r.forwards })
+}
+
+// ── Auto-reconnect after a dropped connection ──────────────────────────────
+
+const RECONNECT_DELAYS = [2, 5, 10, 20, 30]
+
+const autoReconnect = ref<{ attempt: number; secondsLeft: number | null }>({ attempt: 0, secondsLeft: null })
+let reconnectTimer: ReturnType<typeof setInterval> | null = null
+
+function stopAutoReconnect() {
+  if (reconnectTimer) clearInterval(reconnectTimer)
+  reconnectTimer = null
+  autoReconnect.value = { attempt: 0, secondsLeft: null }
+}
+
+/** Schedules the next attempt; returns false when auto-reconnect is off or exhausted. */
+function scheduleReconnect(): boolean {
+  if (!settings.autoReconnect || autoReconnect.value.attempt >= settings.reconnectAttempts) {
+    stopAutoReconnect()
+    return false
+  }
+  const attempt = autoReconnect.value.attempt + 1
+  let left = RECONNECT_DELAYS[Math.min(attempt - 1, RECONNECT_DELAYS.length - 1)]
+  autoReconnect.value = { attempt, secondsLeft: left }
+  if (reconnectTimer) clearInterval(reconnectTimer)
+  reconnectTimer = setInterval(() => {
+    left -= 1
+    autoReconnect.value.secondsLeft = left
+    if (left <= 0) {
+      clearInterval(reconnectTimer!)
+      reconnectTimer = null
+      reconnect(true)
+    }
+  }, 1000)
+  return true
 }
 
 async function connect() {
@@ -343,11 +405,20 @@ async function connect() {
 
   // Register listeners before calling connect so no events are missed
   unlistenData = await listen<string>(`${transport.data}${props.tab.id}`, (e) => term?.write(e.payload))
-  unlistenClose = await listen<string | null>(`${transport.closed}${props.tab.id}`, (e) => {
+  unlistenClose = await listen<{ lost: boolean; message?: string | null }>(`${transport.closed}${props.tab.id}`, (e) => {
+    cleanupListeners()
+    forwards.value = []
     tabs.setStatus(props.tab.id, 'error')
     sessions.setSessionStatus(props.tab.sessionId, 'error')
-    const fallback = isSerial ? 'Serial port closed' : 'Remote host closed the connection'
-    errorMsg.value = e.payload ? `${fallback}: ${e.payload}` : fallback
+    const { lost, message } = e.payload
+    if (lost) {
+      const what = isSerial ? 'Serial port disconnected' : 'Connection lost'
+      errorMsg.value = message && message !== 'Connection lost' ? `${what}: ${message}` : what
+      scheduleReconnect()
+    } else {
+      // The remote side ended the session on purpose (logout, exit) — don't fight it
+      errorMsg.value = message || (isSerial ? 'Serial port closed' : 'Remote host closed the connection')
+    }
   })
   if (isSsh) {
     unlistenKbd = await listen<{ prompts: { prompt: string; echo: boolean }[] }>(
@@ -362,22 +433,33 @@ async function connect() {
   try {
     await openConnection()
 
+    stopAutoReconnect()
     tabs.setStatus(props.tab.id, 'connected')
     sessions.setSessionStatus(props.tab.sessionId, 'connected')
     await nextTick()
     fitAddon?.fit()
+    // The size may have changed while disconnected
+    if (term) invoke(transport.resize, { tabId: props.tab.id, cols: term.cols, rows: term.rows }).catch(() => {})
     term?.focus()
   } catch (err) {
     cleanupListeners()
+    kbdPrompts.value = []
     tabs.setStatus(props.tab.id, 'error')
     sessions.setSessionStatus(props.tab.sessionId, 'error')
     errorMsg.value = typeof err === 'string' ? err : (err as Error).message ?? 'Connection failed'
+    // Keep retrying only while recovering from a dropped connection
+    if (autoReconnect.value.attempt > 0) scheduleReconnect()
   }
 }
 
-async function reconnect() {
+/** `auto` keeps the retry counter going; a manual reconnect starts fresh. */
+async function reconnect(auto = false) {
+  if (!auto) stopAutoReconnect()
+  else if (reconnectTimer) { clearInterval(reconnectTimer); reconnectTimer = null }
+  autoReconnect.value.secondsLeft = null
   cleanupListeners()
-  term?.clear()
+  // Keep the old output, mark where the new session starts
+  term?.write('\r\n\x1b[2m── reconnecting ──\x1b[0m\r\n')
   await connect()
 }
 
@@ -389,6 +471,7 @@ async function submitKbd() {
 }
 
 async function disconnect() {
+  stopAutoReconnect()
   cleanupListeners()
   await invoke(transport.disconnect, { tabId: props.tab.id }).catch(() => {})
   kbdPrompts.value = []
@@ -507,6 +590,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  stopAutoReconnect()
   window.removeEventListener('keydown', onFindHotkey, true)
   resizeObserver?.disconnect()
   cleanupListeners()
@@ -514,6 +598,21 @@ onUnmounted(() => {
   term?.dispose()
   term = null
 })
+
+// Apply settings changes to the running terminal
+watch(
+  () => ({ ...settings }),
+  (now, before) => {
+    if (!term) return
+    term.options.fontFamily  = now.fontFamily
+    term.options.cursorBlink = now.cursorBlink
+    term.options.cursorStyle = now.cursorStyle
+    term.options.scrollback  = now.scrollback
+    if (now.fontSize !== before.fontSize) fontSize.value = now.fontSize
+    term.options.fontSize = fontSize.value
+    nextTick(() => fitAddon?.fit())
+  },
+)
 
 // Re-fit when this tab becomes visible
 watch(
@@ -589,6 +688,21 @@ watch(
 }
 .term-search__btn:hover { color: var(--text-primary); background: var(--bg-hover); }
 .term-search__btn--on { color: var(--accent-blue); background: var(--accent-blue-glow, var(--bg-hover)); }
+
+/* Port forwards indicator */
+.term-forwards {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--color-success);
+  background: var(--bg-elevated);
+  cursor: default;
+}
+.term-forwards--warn { color: var(--color-warning); }
 
 /* Toolbar */
 .term-toolbar {
@@ -740,6 +854,21 @@ watch(
   transition: opacity var(--ease-fast);
 }
 .term-error__retry:hover { opacity: 0.85; }
+
+.term-error__sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.term-error__actions { display: flex; gap: 8px; }
+.term-error__cancel {
+  padding: 6px 14px;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-default);
+}
+.term-error__cancel:hover { color: var(--text-primary); background: var(--bg-hover); }
 
 /* Mock terminal (browser fallback) */
 .term-body {

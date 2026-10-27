@@ -64,7 +64,10 @@ export function decodeImportFile(bytes: ArrayBuffer): string {
 
 const SESSION_TYPES = Object.keys(SESSION_DEFAULTS) as SessionType[]
 
-function normalizeGroup(raw: any, skipped: string[]): SessionGroup {
+/** Old id → new id of every imported session, to fix up jump host references. */
+type IdMap = Map<string, string>
+
+function normalizeGroup(raw: any, skipped: string[], ids: IdMap): SessionGroup {
   const sessions: Session[] = []
   for (const s of Array.isArray(raw?.sessions) ? raw.sessions : []) {
     if (!s || typeof s.host !== 'string' || !SESSION_TYPES.includes(s.type)) {
@@ -72,6 +75,7 @@ function normalizeGroup(raw: any, skipped: string[]): SessionGroup {
       continue
     }
     const session = sanitizeSession({ ...s, id: newId('s'), status: 'idle' })
+    if (typeof s.id === 'string') ids.set(s.id, session.id)
     session.name = String(s.name || s.host)
     session.port = Number(s.port) || SESSION_DEFAULTS[s.type as SessionType]
     sessions.push(session)
@@ -81,7 +85,14 @@ function normalizeGroup(raw: any, skipped: string[]): SessionGroup {
     name: String(raw?.name || 'Imported'),
     expanded: raw?.expanded !== false,
     sessions,
-    children: (Array.isArray(raw?.children) ? raw.children : []).map((c: any) => normalizeGroup(c, skipped)),
+    children: (Array.isArray(raw?.children) ? raw.children : []).map((c: any) => normalizeGroup(c, skipped, ids)),
+  }
+}
+
+function forEachSession(groups: SessionGroup[], fn: (s: Session) => void) {
+  for (const g of groups) {
+    g.sessions.forEach(fn)
+    forEachSession(g.children ?? [], fn)
   }
 }
 
@@ -91,7 +102,16 @@ function parseParsecJson(text: string): ImportResult {
   const groups = Array.isArray(data) ? data : data?.format === EXPORT_FORMAT ? data.groups : null
   if (!Array.isArray(groups)) throw new Error('Not a Parsec sessions file')
   const skipped: string[] = []
-  return { groups: groups.map(g => normalizeGroup(g, skipped)), skipped }
+  const ids: IdMap = new Map()
+  const result = groups.map(g => normalizeGroup(g, skipped, ids))
+  // Point jump hosts at the re-numbered sessions; drop links to sessions not in the file
+  forEachSession(result, s => {
+    if (!s.jumpSessionId) return
+    const mapped = ids.get(s.jumpSessionId)
+    if (!mapped) skipped.push(`"${s.name}": its jump host isn't in the file — imported without it`)
+    s.jumpSessionId = mapped
+  })
+  return { groups: result, skipped }
 }
 
 // ── MobaXterm (.mxtsessions / MobaXterm.ini) ──────────────────────────────

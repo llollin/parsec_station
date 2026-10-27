@@ -138,6 +138,10 @@
         <div class="sftp-progress__fill" :style="{ width: transferPct + '%' }" />
       </div>
       <span class="sftp-progress__pct">{{ transferPct }}%</span>
+      <span v-if="transfer.count > 1" class="sftp-progress__count">{{ transfer.index }}/{{ transfer.count }}</span>
+      <button class="xfer-cancel" :disabled="cancelRequested" title="Cancel the transfer" @click="cancelTransfer">
+        {{ cancelRequested ? 'Cancelling…' : 'Cancel' }}
+      </button>
     </div>
 
     <!-- Rename dialog -->
@@ -172,6 +176,9 @@
 </template>
 
 <script setup lang="ts">
+import { confirmDialog, notify } from '@/utils/dialogs'
+import { joinPath } from '@/utils/path'
+import { buildSshConfig } from '@/utils/sshConfig'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
@@ -221,7 +228,45 @@ const remoteLoading = ref(false)
 // ── Transfer state ───────────────────────────────────────────────────────────
 
 const busy = ref(false)
-const transfer = ref<{ name: string; transferred: number; total: number; direction: 'upload' | 'download' } | null>(null)
+interface TransferState {
+  name: string
+  transferred: number
+  total: number
+  direction: 'upload' | 'download'
+  /** Position in the queue of selected files */
+  index: number
+  count: number
+}
+const transfer = ref<TransferState | null>(null)
+const cancelRequested = ref(false)
+
+async function cancelTransfer() {
+  cancelRequested.value = true
+  await invoke('transfer_cancel', { tabId: props.tab.id }).catch(() => {})
+}
+
+/**
+ * Transfers the files one by one. Stops at the first failure or when the user
+ * cancels; the partial file of the interrupted transfer is removed by the backend.
+ */
+async function runQueue(
+  direction: 'upload' | 'download',
+  files: { name: string; path: string; size: number }[],
+  run: (file: { name: string; path: string }) => Promise<unknown>,
+): Promise<'done' | 'cancelled'> {
+  cancelRequested.value = false
+  for (const [i, file] of files.entries()) {
+    if (cancelRequested.value) return 'cancelled'
+    transfer.value = { name: file.name, transferred: 0, total: file.size, direction, index: i + 1, count: files.length }
+    try {
+      await run(file)
+    } catch (e) {
+      if (String(e) === 'Cancelled') return 'cancelled'
+      throw e
+    }
+  }
+  return 'done'
+}
 const transferPct = computed(() => {
   if (!transfer.value || !transfer.value.total) return 0
   return Math.round((transfer.value.transferred / transfer.value.total) * 100)
@@ -282,22 +327,13 @@ async function connect() {
 
   unlistenProgress = await listen<{ name: string; transferred: number; total: number; direction: 'upload' | 'download' }>(
     `sftp_progress_${props.tab.id}`,
-    (e) => { transfer.value = e.payload },
+    (e) => { if (transfer.value) transfer.value = { ...transfer.value, ...e.payload } },
   )
 
   try {
     await invoke('sftp_connect', {
       tabId: props.tab.id,
-      config: {
-        host:     props.tab.host,
-        port:     props.tab.port,
-        username: props.tab.username,
-        password: props.tab.password,
-        keyPath:  props.tab.keyPath,
-        authMode: props.tab.authMode,
-        cols: 80,
-        rows: 24,
-      },
+      config: buildSshConfig(props.tab),
     })
 
     tabs.setStatus(props.tab.id, 'connected')
@@ -408,24 +444,20 @@ async function uploadSelected() {
   if (!files.length) return
   busy.value = true
   try {
-    for (const entry of files) {
-      const name = entry.name
-      const remoteTarget = joinPath(remotePath.value, name)
-      transfer.value = { name, transferred: 0, total: entry.size, direction: 'upload' }
-      await invoke('sftp_upload', {
-        tabId: props.tab.id,
-        localPath: entry.path,
-        remotePath: remoteTarget,
-      })
-    }
-    transfer.value = null
-    localPanelRef.value?.clearSelection()
-    await refreshRemote()
+    const result = await runQueue('upload', files, f => invoke('sftp_upload', {
+      tabId:      props.tab.id,
+      localPath:  f.path,
+      remotePath: joinPath(remotePath.value, f.name),
+    }))
+    if (result === 'done') localPanelRef.value?.clearSelection()
   } catch (e) {
-    alert(`Upload failed: ${e}`)
+    notify(`Upload failed: ${e}`)
   } finally {
     busy.value = false
     transfer.value = null
+    cancelRequested.value = false
+    // Show what did arrive, also after a failure or cancel
+    await refreshRemote()
   }
 }
 
@@ -435,24 +467,19 @@ async function downloadSelected() {
   if (!files.length) return
   busy.value = true
   try {
-    for (const entry of files) {
-      const name = entry.name
-      const localTarget = joinPath(localPath.value, name)
-      transfer.value = { name, transferred: 0, total: entry.size, direction: 'download' }
-      await invoke('sftp_download', {
-        tabId: props.tab.id,
-        remotePath: entry.path,
-        localPath: localTarget,
-      })
-    }
-    transfer.value = null
-    remotePanelRef.value?.clearSelection()
-    await refreshLocal()
+    const result = await runQueue('download', files, f => invoke('sftp_download', {
+      tabId:      props.tab.id,
+      remotePath: f.path,
+      localPath:  joinPath(localPath.value, f.name),
+    }))
+    if (result === 'done') remotePanelRef.value?.clearSelection()
   } catch (e) {
-    alert(`Download failed: ${e}`)
+    notify(`Download failed: ${e}`)
   } finally {
     busy.value = false
     transfer.value = null
+    cancelRequested.value = false
+    await refreshLocal()
   }
 }
 
@@ -465,7 +492,7 @@ async function deleteSelected() {
 
   const names = selected.map(e => e.name).join(', ')
   const dirNote = selected.some(e => e.isDir) ? '\n\nFolders are deleted with all their contents.' : ''
-  if (!confirm(`Delete ${selected.length} item(s)?\n${names}${dirNote}`)) return
+  if (!(await confirmDialog(`Delete ${selected.length} item(s)?\n${names}${dirNote}`, { okLabel: 'Delete' }))) return
 
   busy.value = true
   try {
@@ -487,7 +514,7 @@ async function deleteSelected() {
       await refreshLocal()
     }
   } catch (e) {
-    alert(`Delete failed: ${e}`)
+    notify(`Delete failed: ${e}`)
   } finally {
     busy.value = false
   }
@@ -499,7 +526,7 @@ function renameSelected() {
   const panelRef = panel === 'local' ? localPanelRef.value : remotePanelRef.value
   const selected = panelRef?.getSelected() ?? []
   if (selected.length !== 1) {
-    alert('Select exactly one item to rename.')
+    notify('Select exactly one item to rename.', 'info')
     return
   }
   renameTarget.value = selected[0]
@@ -530,7 +557,7 @@ async function commitRename() {
       await refreshLocal()
     }
   } catch (e) {
-    alert(`Rename failed: ${e}`)
+    notify(`Rename failed: ${e}`)
   } finally {
     busy.value = false
   }
@@ -556,7 +583,7 @@ async function commitMkdir(name: string) {
       await refreshLocal()
     }
   } catch (e) {
-    alert(`Cannot create folder: ${e}`)
+    notify(`Cannot create folder: ${e}`)
   }
 }
 
@@ -570,11 +597,6 @@ function onGlobalKeyDown(e: KeyboardEvent) {
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
-
-function joinPath(base: string, name: string): string {
-  const sep = base.includes('\\') ? '\\' : '/'
-  return base.replace(new RegExp(`[${sep}]+$`), '') + sep + name
-}
 
 function mockEntries(): FileEntry[] {
   return [
@@ -926,6 +948,24 @@ const tab = props.tab
 .sftp-action-btn--primary:hover:not(:disabled) { background: var(--accent-blue-glow); }
 
 /* Transfer progress */
+.sftp-progress__count {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.xfer-cancel {
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--r-xs);
+  font-size: 11px;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-default);
+  flex-shrink: 0;
+}
+.xfer-cancel:hover:not(:disabled) { color: var(--color-danger); border-color: var(--color-danger); }
+.xfer-cancel:disabled { opacity: .6; cursor: progress; }
+
 .sftp-progress {
   display: flex;
   align-items: center;

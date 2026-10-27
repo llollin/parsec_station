@@ -55,6 +55,9 @@ export const useTabsStore = defineStore('tabs', () => {
       authMode:  session.authMode,
       rdpOptions: session.rdpOptions,
       serialOptions: session.serialOptions,
+      jumpSessionId: session.jumpSessionId,
+      forwards: session.forwards,
+      ftpOptions: session.ftpOptions,
       status:    'connecting',
       isActive:  false,
     }
