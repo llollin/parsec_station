@@ -20,6 +20,40 @@
         <ActivityIcon :size="11" />
         <span>{{ latency === null ? '—' : `${latency} ms` }}</span>
       </div>
+
+      <!-- Server monitor (Linux servers behind SSH/SFTP tabs) -->
+      <template v-if="stats">
+        <div class="statusbar__sep" />
+        <div class="statusbar__item" title="CPU usage">
+          <CpuIcon :size="11" />
+          <span class="statusbar__num">{{ stats.cpuPct === null ? '—' : `${fmt(stats.cpuPct, 0)}%` }}</span>
+          <span class="statusbar__meter"><span :style="{ width: `${stats.cpuPct ?? 0}%` }" /></span>
+        </div>
+        <div class="statusbar__item" title="Memory used / total">
+          <MemoryStickIcon :size="11" />
+          <span class="statusbar__num">{{ fmt(stats.memUsedGb, 2) }} GB / {{ fmt(stats.memTotalGb, 2) }} GB</span>
+        </div>
+        <div class="statusbar__item" title="Network upload (physical interfaces)">
+          <ArrowUpIcon :size="11" class="statusbar__up" />
+          <span class="statusbar__num">{{ rate(stats.txMbps) }}</span>
+        </div>
+        <div class="statusbar__item" title="Network download (physical interfaces)">
+          <ArrowDownIcon :size="11" class="statusbar__down" />
+          <span class="statusbar__num">{{ rate(stats.rxMbps) }}</span>
+        </div>
+        <div class="statusbar__item" title="Uptime">
+          <ClockIcon :size="11" />
+          <span>{{ formatUptime(stats.uptimeSec) }}</span>
+        </div>
+        <div class="statusbar__item" title="Logged-in users">
+          <UsersIcon :size="11" />
+          <span>{{ stats.users }}</span>
+        </div>
+        <div class="statusbar__item" title="Root filesystem usage">
+          <HardDriveIcon :size="11" />
+          <span>/: {{ stats.diskPct }}%</span>
+        </div>
+      </template>
     </div>
 
     <!-- Right side -->
@@ -44,11 +78,17 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { ServerIcon, ActivityIcon } from 'lucide-vue-next'
+import {
+  ServerIcon, ActivityIcon, CpuIcon, MemoryStickIcon, ArrowUpIcon, ArrowDownIcon,
+  ClockIcon, UsersIcon, HardDriveIcon,
+} from 'lucide-vue-next'
 import { SESSION_LABELS } from '@/types'
 import { useSessionsStore } from '@/stores/sessions'
 import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
+import { useSettingsStore } from '@/stores/settings'
+import { useServerMonitor } from '@/composables/useServerMonitor'
+import { formatUptime } from '@/utils/serverStats'
 
 const sessions = useSessionsStore()
 const tabs = useTabsStore()
@@ -97,6 +137,23 @@ watch(
 )
 
 onUnmounted(stopPing)
+
+// ── Server monitor ─────────────────────────────────────────────────────────
+const { settings } = useSettingsStore()
+const monitoredTab = computed(() =>
+  pingable.value && activeTab.value?.status === 'connected' ? activeTab.value.id : null)
+const monitorOn = computed(() => settings.serverMonitor)
+const { stats } = useServerMonitor(monitoredTab, monitorOn)
+
+// Locale-aware numbers: "2,95" in Russian, "2.95" in English
+function fmt(n: number, digits: number) {
+  return n.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })
+}
+
+function rate(mbps: number | null) {
+  if (mbps === null) return '—'
+  return mbps >= 1000 ? `${fmt(mbps / 1000, 2)} Gb/s` : `${fmt(mbps, 2)} Mb/s`
+}
 </script>
 
 <style scoped>
@@ -156,4 +213,27 @@ onUnmounted(stopPing)
 .statusbar__item--encoding { font-family: var(--font-mono); font-size: 10px; }
 
 .mono { font-family: var(--font-mono); font-size: 10px; }
+
+.statusbar__sep {
+  width: 1px;
+  height: 12px;
+  margin: 0 3px;
+  background: rgba(255,255,255,.3);
+}
+.statusbar__num { font-variant-numeric: tabular-nums; }
+.statusbar__meter {
+  width: 28px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255,255,255,.25);
+  overflow: hidden;
+}
+.statusbar__meter > span {
+  display: block;
+  height: 100%;
+  background: #fff;
+  transition: width 400ms ease;
+}
+.statusbar__up { color: #7ee787; }
+.statusbar__down { color: #79c0ff; }
 </style>

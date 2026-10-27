@@ -346,6 +346,24 @@ async fn ssh_hostkey_response(
     Ok(())
 }
 
+/// The SSH connection behind a terminal (SSH) or file manager (SFTP) tab.
+async fn tab_ssh_handle(
+    tab_id: &str,
+    ssh_state: &SshState,
+    sftp_state: &SftpState,
+) -> Result<Arc<Handle<ClientHandler>>, String> {
+    if let Some(conn) = ssh_state.0.lock().await.get(tab_id) {
+        return Ok(conn.handle.clone());
+    }
+    sftp_state
+        .0
+        .lock()
+        .await
+        .get(tab_id)
+        .map(|c| c.handle.clone())
+        .ok_or_else(|| "Connection not found".to_string())
+}
+
 /// Round-trip time of an SSH-level ping over an existing SSH or SFTP connection, in ms.
 #[tauri::command]
 async fn ssh_ping(
@@ -353,27 +371,56 @@ async fn ssh_ping(
     ssh_state: State<'_, SshState>,
     sftp_state: State<'_, SftpState>,
 ) -> Result<u64, String> {
-    let handle = match ssh_state.0.lock().await.get(&tab_id) {
-        Some(conn) => Some(conn.handle.clone()),
-        None => None,
-    };
-    let handle = match handle {
-        Some(h) => h,
-        None => sftp_state
-            .0
-            .lock()
-            .await
-            .get(&tab_id)
-            .map(|c| c.handle.clone())
-            .ok_or_else(|| "Connection not found".to_string())?,
-    };
-
+    let handle = tab_ssh_handle(&tab_id, &ssh_state, &sftp_state).await?;
     let started = Instant::now();
     tokio::time::timeout(Duration::from_secs(5), handle.send_ping())
         .await
         .map_err(|_| "Ping timed out".to_string())?
         .map_err(|e| e.to_string())?;
     Ok(started.elapsed().as_millis() as u64)
+}
+
+const EXEC_TIMEOUT: Duration = Duration::from_secs(5);
+const EXEC_MAX_OUTPUT: usize = 256 * 1024;
+
+/// Runs a short command in its own channel of the tab's SSH connection and
+/// returns its stdout (used by the server monitor). It reuses the existing
+/// authenticated connection: no new login, nothing in the shell history.
+#[tauri::command]
+async fn ssh_exec(
+    tab_id: String,
+    command: String,
+    ssh_state: State<'_, SshState>,
+    sftp_state: State<'_, SftpState>,
+) -> Result<String, String> {
+    let handle = tab_ssh_handle(&tab_id, &ssh_state, &sftp_state).await?;
+
+    let run = async move {
+        let mut channel = handle.channel_open_session().await.map_err(|e| e.to_string())?;
+        channel.exec(true, command).await.map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        let mut exit: Option<u32> = None;
+        while let Some(msg) = channel.wait().await {
+            match msg {
+                ChannelMsg::Data { ref data } => {
+                    if out.len() + data.len() > EXEC_MAX_OUTPUT {
+                        return Err("Command output is too large".to_string());
+                    }
+                    out.extend_from_slice(data);
+                }
+                ChannelMsg::ExitStatus { exit_status } => exit = Some(exit_status),
+                ChannelMsg::Eof | ChannelMsg::Close => break,
+                _ => {}
+            }
+        }
+        match exit {
+            Some(0) | None => Ok(String::from_utf8_lossy(&out).into_owned()),
+            Some(code) => Err(format!("Command exited with code {code}")),
+        }
+    };
+    tokio::time::timeout(EXEC_TIMEOUT, run)
+        .await
+        .map_err(|_| "Command timed out".to_string())?
 }
 
 // ─── SSH connection setup ─────────────────────────────────────────────────────
@@ -1860,6 +1907,7 @@ pub fn run() {
             ssh_connect,
             ssh_hostkey_response,
             ssh_ping,
+            ssh_exec,
             term::telnet_connect,
             term::serial_list_ports,
             term::serial_connect,

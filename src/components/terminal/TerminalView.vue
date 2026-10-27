@@ -185,6 +185,7 @@ import { useTabsStore } from '@/stores/tabs'
 import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
 import { buildSshConfig } from '@/utils/sshConfig'
+import { OutputHighlighter } from '@/utils/termHighlight'
 
 const props = defineProps<{ tab: Tab }>()
 const tabs     = useTabsStore()
@@ -404,7 +405,14 @@ async function connect() {
   errorMsg.value = ''
 
   // Register listeners before calling connect so no events are missed
-  unlistenData = await listen<string>(`${transport.data}${props.tab.id}`, (e) => term?.write(e.payload))
+  // A fresh highlighter per connection: escape-sequence state must not leak across
+  const highlighter = new OutputHighlighter()
+  unlistenData = await listen<string>(`${transport.data}${props.tab.id}`, (e) => {
+    if (!term) return
+    // Full-screen programs (vim, mc, htop) use the alternate screen — leave them be
+    const enabled = settings.highlightOutput && term.buffer.active.type === 'normal'
+    term.write(highlighter.process(e.payload, enabled))
+  })
   unlistenClose = await listen<{ lost: boolean; message?: string | null }>(`${transport.closed}${props.tab.id}`, (e) => {
     cleanupListeners()
     forwards.value = []

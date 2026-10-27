@@ -11,10 +11,14 @@ export interface AppSettings {
   cursorStyle: 'block' | 'bar' | 'underline'
   scrollback: number
   copyOnSelect: boolean
+  /** Color IPs, URLs, errors/warnings in output (MobaXterm-style) */
+  highlightOutput: boolean
   /** Connections */
   keepaliveSecs: number
   autoReconnect: boolean
   reconnectAttempts: number
+  /** CPU / RAM / network / disk of the SSH server in the status bar */
+  serverMonitor: boolean
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -24,9 +28,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   cursorStyle: 'block',
   scrollback: 5000,
   copyOnSelect: false,
+  highlightOutput: true,
   keepaliveSecs: 30,
   autoReconnect: true,
   reconnectAttempts: 10,
+  serverMonitor: true,
 }
 
 function load(): AppSettings {

@@ -45,6 +45,10 @@
                 <input v-model="s.copyOnSelect" type="checkbox" />
                 Copy selected text automatically
               </label>
+              <label class="check check--span2">
+                <input v-model="s.highlightOutput" type="checkbox" />
+                Highlight IP addresses, links, errors and warnings in output
+              </label>
             </div>
           </section>
 
@@ -63,6 +67,10 @@
               <label class="check check--span2">
                 <input v-model="s.autoReconnect" type="checkbox" />
                 Reconnect automatically when a connection drops
+              </label>
+              <label class="check check--span2">
+                <input v-model="s.serverMonitor" type="checkbox" />
+                Show server load in the status bar (Linux servers, SSH/SFTP)
               </label>
             </div>
           </section>
