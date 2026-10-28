@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, toRaw } from 'vue'
 import type { Session, SessionGroup } from '@/types'
 
 const MOCK_GROUPS: SessionGroup[] = [
@@ -98,7 +98,11 @@ export const useSessionsStore = defineStore('sessions', () => {
       const { invoke } = await import('@tauri-apps/api/core')
       const saved = await invoke<SessionGroup[] | null>('sessions_load')
       if (saved && Array.isArray(saved)) {
-        flattenGroups(saved).forEach(g => g.sessions.forEach(s => { s.status = 'idle' }))
+        flattenGroups(saved).forEach(g => g.sessions.forEach(s => {
+          s.status = 'idle'
+          // Sessions kept in the Favorites folder count as starred
+          if (g.id === 'favorites') s.isFavorite = true
+        }))
         groups.value = saved
       }
     } catch (e) {
@@ -187,6 +191,29 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
   }
 
+  /**
+   * Copies a session right after the original, in the same folder. The copy is
+   * never a favorite and has never been used — it's a new entry.
+   */
+  function duplicateSession(sessionId: string): Session | null {
+    for (const g of flattenGroups(groups.value)) {
+      const idx = g.sessions.findIndex(s => s.id === sessionId)
+      if (idx === -1) continue
+      const original = g.sessions[idx]
+      const copy: Session = {
+        ...structuredClone(toRaw(original)),
+        id: `s${Date.now().toString(36)}d`,
+        name: `${original.name} (copy)`,
+        status: 'idle',
+        isFavorite: false,
+        lastConnected: undefined,
+      }
+      g.sessions.splice(idx + 1, 0, copy)
+      return g.sessions[idx + 1] // the reactive proxy, not the raw object
+    }
+    return null
+  }
+
   function updateSession(sessionId: string, updates: Partial<Omit<Session, 'id' | 'status'>>) {
     const s = allSessions.value.find(s => s.id === sessionId)
     if (s) Object.assign(s, updates)
@@ -254,6 +281,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     connectedCount, totalCount, allSessions, allGroups,
     loadFromFile,
     toggleGroup, toggleFavorite, addSession, setSessionStatus, addGroup, renameGroup, removeGroup, removeSession, updateSession, touchLastConnected,
-    importGroups,
+    importGroups, duplicateSession,
   }
 })

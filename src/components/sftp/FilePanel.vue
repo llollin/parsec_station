@@ -1,9 +1,12 @@
 <template>
   <div
     class="fpanel"
-    :class="{ 'fpanel--active': active }"
+    :class="{ 'fpanel--active': active, 'fpanel--drop': dropHover }"
     @mousedown.capture="$emit('focus')"
     @focusin="$emit('focus')"
+    @dragover="onDragOver"
+    @dragleave="dropHover = false"
+    @drop="onDrop"
     @keydown="onKeyDown"
     tabindex="0"
     ref="rootEl"
@@ -71,6 +74,9 @@
             'fpanel__item--selected': selectedSet.has(entry.path),
             'fpanel__item--cursor': cursor === entry.path,
           }"
+          :draggable="!!dragId && entry.name !== '..'"
+          @dragstart="onDragStart(entry, $event)"
+          @dragend="endDrag"
           @click.exact.stop="setCursor(entry, $event)"
           @click.ctrl.stop="toggleSelect(entry)"
           @click.shift.stop="shiftSelect(entry)"
@@ -107,7 +113,13 @@
   </div>
 </template>
 
+<script lang="ts">
+/** Panel a drag started from — shared by every FilePanel in the window */
+let dragSource: string | null = null
+</script>
+
 <script setup lang="ts">
+import { isEditableTarget } from '@/utils/dom'
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import {
   ArrowUpIcon, RefreshCwIcon, FolderPlusIcon,
@@ -130,6 +142,10 @@ const props = defineProps<{
   entries: FileEntry[]
   loading: boolean
   active: boolean
+  /** Enables dragging rows to another panel; unique per panel */
+  dragId?: string
+  /** Panels whose rows may be dropped here */
+  acceptFrom?: string
 }>()
 
 const emit = defineEmits<{
@@ -137,6 +153,8 @@ const emit = defineEmits<{
   refresh: []
   mkdir: []
   focus: []
+  /** Rows dragged from the `acceptFrom` panel were dropped here */
+  drop: [sourceId: string]
 }>()
 
 // ── Internal state ──────────────────────────────────────────────────────────
@@ -224,6 +242,44 @@ function onDblClick(entry: FileEntry) {
   }
 }
 
+// ── Drag & drop between panels ───────────────────────────────────────────────
+// HTML5 drag data can't be read during dragover, so the source panel is kept
+// in module state (all panels live in one window).
+
+const dropHover = ref(false)
+
+function onDragStart(entry: FileEntry, e: DragEvent) {
+  if (!props.dragId || entry.name === '..') return
+  // Dragging an unselected row drags just that row
+  if (!selected.value.has(entry.path)) {
+    selected.value = new Set([entry.path])
+    cursor.value = entry.path
+  }
+  dragSource = props.dragId
+  e.dataTransfer?.setData('text/plain', [...selected.value].join('\n'))
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'
+}
+
+function endDrag() {
+  dragSource = null
+}
+
+function onDragOver(e: DragEvent) {
+  if (!props.acceptFrom || dragSource !== props.acceptFrom) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+  dropHover.value = true
+}
+
+function onDrop(e: DragEvent) {
+  dropHover.value = false
+  if (!props.acceptFrom || dragSource !== props.acceptFrom) return
+  e.preventDefault()
+  const source = dragSource
+  dragSource = null
+  emit('drop', source)
+}
+
 // ── Selection ────────────────────────────────────────────────────────────────
 
 function setCursor(entry: FileEntry, e?: MouseEvent) {
@@ -306,6 +362,8 @@ function toggleSort(field: SortField) {
 // ── Keyboard ────────────────────────────────────────────────────────────────
 
 function onKeyDown(e: KeyboardEvent) {
+  // Keys typed into the path field edit the path, not the file list
+  if (isEditableTarget(e.target)) return
   if (e.key === 'Backspace') {
     e.preventDefault()
     navigateUp()
@@ -334,7 +392,7 @@ function onKeyDown(e: KeyboardEvent) {
     moveCursor(1)
     return
   }
-  if (e.key === 'a' && e.ctrlKey) {
+  if (e.code === 'KeyA' && e.ctrlKey) {
     e.preventDefault()
     selected.value = new Set(sorted.value.map(e => e.path))
     return
@@ -439,6 +497,7 @@ defineExpose({
 }
 .fpanel__btn:hover:not(:disabled) { color: var(--text-primary); background: var(--bg-hover); }
 .fpanel__btn:disabled { opacity: .3; cursor: not-allowed; }
+.fpanel--drop { outline: 2px dashed var(--accent-blue); outline-offset: -4px; }
 
 /* Path bar */
 .fpanel__path {

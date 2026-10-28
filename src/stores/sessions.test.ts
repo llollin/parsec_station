@@ -7,6 +7,34 @@ const s = (id: string, over: Partial<Session> = {}): Session => ({
   id, name: id, type: 'ssh', host: `${id}.lan`, port: 22, username: 'root', status: 'idle', ...over,
 })
 
+describe('sessions store — duplicateSession', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  it('copies a session right after the original as an independent entry', () => {
+    const store = useSessionsStore()
+    const group = store.groups[0]
+    const original = group.sessions[0]
+    original.forwards = [{ kind: 'local', bindPort: 8080, destHost: 'db', destPort: 5432 }]
+    original.lastConnected = '2026-10-01T00:00:00Z'
+
+    const copy = store.duplicateSession(original.id)!
+
+    expect(group.sessions[1]).toBe(copy)
+    expect(copy.id).not.toBe(original.id)
+    expect(copy.name).toBe(`${original.name} (copy)`)
+    expect(copy.host).toBe(original.host)
+    expect(copy.isFavorite).toBe(false)
+    expect(copy.lastConnected).toBeUndefined()
+    // Deep copy: editing the copy's forwards must not touch the original
+    copy.forwards![0].bindPort = 9090
+    expect(original.forwards![0].bindPort).toBe(8080)
+  })
+
+  it('returns null for an unknown session', () => {
+    expect(useSessionsStore().duplicateSession('nope')).toBeNull()
+  })
+})
+
 describe('sessions store — importGroups', () => {
   beforeEach(() => setActivePinia(createPinia()))
 

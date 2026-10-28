@@ -57,6 +57,11 @@
         Edit
       </button>
 
+      <button class="ctx-item" @click="onDuplicate">
+        <CopyIcon :size="13" class="ctx-item__icon" />
+        Duplicate
+      </button>
+
       <button class="ctx-item" @click="onToggleFavorite">
         <StarIcon
           :size="13"
@@ -90,7 +95,7 @@
 
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
-import { PlayIcon, StarIcon, MoreHorizontalIcon, PencilIcon, Trash2Icon } from 'lucide-vue-next'
+import { PlayIcon, StarIcon, MoreHorizontalIcon, PencilIcon, Trash2Icon, CopyIcon } from 'lucide-vue-next'
 import type { Session } from '@/types'
 import { SESSION_LABELS } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
@@ -147,6 +152,13 @@ function onConnect() {
 function onEdit() {
   closeMenu()
   ui.openEditSession(props.session.id)
+}
+
+function onDuplicate() {
+  closeMenu()
+  const copy = sessionsStore.duplicateSession(props.session.id)
+  // A copy usually differs in host or name — open it for editing right away
+  if (copy) ui.openEditSession(copy.id)
 }
 
 function onToggleFavorite() {

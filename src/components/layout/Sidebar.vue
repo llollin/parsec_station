@@ -68,6 +68,8 @@
         <RemoteBrowser class="sftp-panel__browser" />
       </div>
 
+      <MacrosPanel v-else-if="ui.activePanel === 'macros'" />
+
     </div>
   </aside>
 </template>
@@ -79,6 +81,7 @@ import {
 } from 'lucide-vue-next'
 import SessionTree from '@/components/sessions/SessionTree.vue'
 import RemoteBrowser from '@/components/sftp/RemoteBrowser.vue'
+import MacrosPanel from '@/components/macros/MacrosPanel.vue'
 import { useUiStore } from '@/stores/ui'
 import { useTabsStore } from '@/stores/tabs'
 import { SORT_OPTIONS, GROUP_OPTIONS, type SessionSort, type SessionGroupBy } from '@/utils/sessionView'
@@ -91,6 +94,7 @@ const fileManagerTabs = computed(() => tabs.tabs.filter(t => t.type === 'sftp' |
 const panelTitle = computed(() => ({
   sessions: 'Sessions',
   sftp: 'File Manager',
+  macros: 'Macros',
 }[ui.activePanel]))
 
 // ── Sort / group menu ─────────────────────────────────────────────────────

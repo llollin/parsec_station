@@ -30,7 +30,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ServerIcon, FolderOpenIcon, SettingsIcon } from 'lucide-vue-next'
+import { ServerIcon, FolderOpenIcon, SettingsIcon, ZapIcon } from 'lucide-vue-next'
 import { useUiStore, type ActivityPanel } from '@/stores/ui'
 import { useSessionsStore } from '@/stores/sessions'
 
@@ -40,6 +40,7 @@ const sessions = useSessionsStore()
 const topItems = computed<{ id: ActivityPanel; label: string; icon: any; badge: number | null }[]>(() => [
   { id: 'sessions', label: 'Sessions',     icon: ServerIcon,     badge: sessions.connectedCount || null },
   { id: 'sftp',     label: 'File Manager', icon: FolderOpenIcon, badge: null },
+  { id: 'macros',   label: 'Macros',       icon: ZapIcon,        badge: null },
 ])
 </script>
 

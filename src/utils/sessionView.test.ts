@@ -33,6 +33,33 @@ describe('sortSessions', () => {
   })
 })
 
+describe('favorites', () => {
+  const withStar: SessionGroup[] = [
+    { id: 'favorites', name: 'Favorites', expanded: true, sessions: [s('kept')], children: [] },
+    {
+      id: 'g', name: 'Work', expanded: true, sessions: [s('starred', { isFavorite: true }), s('plain')],
+      children: [{ id: 'n', name: 'Deep', expanded: true, sessions: [s('deep-star', { isFavorite: true })], children: [] }],
+    },
+  ]
+
+  it('shows starred sessions from any folder in Favorites and keeps them in place', () => {
+    const { groups } = arrangeSessions(withStar, 'manual', 'folders', [])
+    expect(groups[0].sessions.map(x => x.name)).toEqual(['kept', 'starred', 'deep-star'])
+    expect(groups[1].sessions.map(x => x.name)).toEqual(['starred', 'plain'])
+  })
+
+  it('creates a Favorites group when there is none but something is starred', () => {
+    const { groups } = arrangeSessions(withStar.slice(1), 'manual', 'folders', [])
+    expect(groups[0].id).toBe('favorites')
+    expect(groups[0].sessions.map(x => x.name)).toEqual(['starred', 'deep-star'])
+  })
+
+  it('leaves the tree alone when nothing is starred', () => {
+    const plain: SessionGroup[] = [{ id: 'g', name: 'Work', expanded: true, sessions: [s('a')], children: [] }]
+    expect(arrangeSessions(plain, 'manual', 'folders', []).groups.map(g => g.id)).toEqual(['g'])
+  })
+})
+
 describe('arrangeSessions', () => {
   it('folders + name sort keeps Favorites on top and sorts inside folders', () => {
     const { groups, flat } = arrangeSessions(tree, 'name', 'folders', [])

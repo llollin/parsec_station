@@ -48,6 +48,25 @@ function flatten(groups: SessionGroup[]): Session[] {
   return groups.flatMap(g => [...g.sessions, ...flatten(g.children ?? [])])
 }
 
+export const FAVORITES_ID = 'favorites'
+
+/**
+ * The Favorites folder shows what is stored in it plus every starred session
+ * from other folders (as a shortcut — the session stays where it is). Without a
+ * Favorites folder (e.g. after an import) one is shown when anything is starred.
+ */
+function withFavorites(groups: SessionGroup[], collapsedVirtual: string[]): SessionGroup[] {
+  const fav = groups.find(g => g.id === FAVORITES_ID)
+  const stored = new Set(fav?.sessions.map(s => s.id) ?? [])
+  const starred = flatten(groups.filter(g => g.id !== FAVORITES_ID)).filter(s => s.isFavorite && !stored.has(s.id))
+  if (!starred.length) return groups
+  if (!fav) {
+    // Not in the store, so read-only like the other virtual groups
+    return [{ id: FAVORITES_ID, name: 'Favorites', expanded: !collapsedVirtual.includes(FAVORITES_ID), sessions: starred, children: [], virtual: true }, ...groups]
+  }
+  return groups.map(g => (g === fav ? { ...g, sessions: [...g.sessions, ...starred] } : g))
+}
+
 /**
  * Shapes the (already search-filtered) session tree for display. The stored
  * tree is never changed: "type" grouping builds virtual read-only groups.
@@ -59,7 +78,7 @@ export function arrangeSessions(
   collapsedVirtual: string[],
 ): { groups: SessionGroup[]; flat: Session[] | null } {
   if (groupBy === 'none') return { groups: [], flat: sortSessions(flatten(groups), sort) }
-  if (groupBy === 'folders') return { groups: sortFolders(groups, sort), flat: null }
+  if (groupBy === 'folders') return { groups: sortFolders(withFavorites(groups, collapsedVirtual), sort), flat: null }
 
   const byType = new Map<SessionType, Session[]>()
   for (const s of flatten(groups)) {

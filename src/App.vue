@@ -14,6 +14,7 @@ import SettingsDialog from '@/components/settings/SettingsDialog.vue'
 import { useUiStore } from '@/stores/ui'
 import { useSessionsStore } from '@/stores/sessions'
 import { useHotkeys } from '@/composables/useHotkeys'
+import { useMacrosStore } from '@/stores/macros'
 
 const ui       = useUiStore()
 const sessions = useSessionsStore()
@@ -27,5 +28,6 @@ onMounted(async () => {
     await invoke('connections_reset').catch(console.warn)
   }
   sessions.loadFromFile()
+  useMacrosStore().load()
 })
 </script>

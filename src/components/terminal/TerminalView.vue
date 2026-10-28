@@ -186,6 +186,8 @@ import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
 import { buildSshConfig } from '@/utils/sshConfig'
 import { OutputHighlighter } from '@/utils/termHighlight'
+import { registerTerminal } from '@/composables/terminalRegistry'
+import { localEchoFor } from '@/utils/localEcho'
 
 const props = defineProps<{ tab: Tab }>()
 const tabs     = useTabsStore()
@@ -241,6 +243,7 @@ let resizeObserver: ResizeObserver | null = null
 let unlistenData: UnlistenFn | null = null
 let unlistenClose: UnlistenFn | null = null
 let unlistenKbd: UnlistenFn | null = null
+let unlistenEcho: UnlistenFn | null = null
 
 // ── Mock lines (browser / no-SSH fallback) ─────────────────────────────────
 const mockLines = [
@@ -265,7 +268,15 @@ const mockLines = [
 // the backend out of order when typing fast. Chain them to keep the byte order.
 let inputQueue: Promise<unknown> = Promise.resolve()
 
+// Telnet servers that don't take over echoing (no WILL ECHO) expect the client
+// to show what is typed. On until the server says it echoes.
+const localEcho = ref(props.tab.type === 'telnet')
+
 function sendInput(data: string) {
+  if (localEcho.value && term) {
+    const echo = localEchoFor(data)
+    if (echo) term.write(echo)
+  }
   inputQueue = inputQueue
     .then(() => invoke(transport.input, { tabId: props.tab.id, data }))
     .catch(() => {})
@@ -344,6 +355,7 @@ function cleanupListeners() {
   unlistenData?.(); unlistenData = null
   unlistenClose?.(); unlistenClose = null
   unlistenKbd?.(); unlistenKbd = null
+  unlistenEcho?.(); unlistenEcho = null
 }
 
 function openConnection(): Promise<unknown> {
@@ -428,6 +440,12 @@ async function connect() {
       errorMsg.value = message || (isSerial ? 'Serial port closed' : 'Remote host closed the connection')
     }
   })
+  if (props.tab.type === 'telnet') {
+    localEcho.value = true // renegotiated on every connection
+    unlistenEcho = await listen<boolean>(`term_echo_${props.tab.id}`, (e) => {
+      localEcho.value = !e.payload
+    })
+  }
   if (isSsh) {
     unlistenKbd = await listen<{ prompts: { prompt: string; echo: boolean }[] }>(
       `ssh_keyboard_${props.tab.id}`,
@@ -586,8 +604,12 @@ function changeFontSize(delta: number) {
 
 // ── Lifecycle ───────────────────────────────────────────────────────────────
 
+// Lets macros type into this terminal
+let unregisterTerminal: (() => void) | null = null
+
 onMounted(async () => {
   window.addEventListener('keydown', onFindHotkey, true)
+  unregisterTerminal = registerTerminal(props.tab.id, sendInput)
   if (isTauri) {
     createTerminal()
     await connect()
@@ -598,6 +620,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  unregisterTerminal?.()
   stopAutoReconnect()
   window.removeEventListener('keydown', onFindHotkey, true)
   resizeObserver?.disconnect()

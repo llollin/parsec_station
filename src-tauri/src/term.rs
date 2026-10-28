@@ -39,6 +39,10 @@ fn data_event(tab_id: &str) -> String {
     format!("term_data_{tab_id}")
 }
 
+fn echo_event(tab_id: &str) -> String {
+    format!("term_echo_{tab_id}")
+}
+
 fn closed_event(tab_id: &str) -> String {
     format!("term_closed_{tab_id}")
 }
@@ -264,6 +268,12 @@ impl Telnet {
         out.extend([IAC, SE]);
     }
 
+    /// The server echoes what the user types (it said WILL ECHO and we agreed).
+    /// Without that, the client has to show typed characters itself.
+    fn remote_echo(&self) -> bool {
+        self.remote.contains(&OPT_ECHO)
+    }
+
     fn resize(&mut self, cols: u16, rows: u16, out: &mut Vec<u8>) {
         self.cols = cols;
         self.rows = rows;
@@ -319,7 +329,12 @@ pub async fn telnet_connect(
                     Ok(0) => break None,
                     Ok(n) => {
                         let (mut data, mut reply) = (Vec::new(), Vec::new());
+                        let echo_before = telnet.remote_echo();
                         telnet.feed(&buf[..n], &mut data, &mut reply);
+                        if telnet.remote_echo() != echo_before {
+                            // Tells the terminal whether to echo typed input locally
+                            let _ = app.emit(&echo_event(&tab_id), telnet.remote_echo());
+                        }
                         if !reply.is_empty() {
                             if let Err(e) = wr.write_all(&reply).await {
                                 break Some(e.to_string());
@@ -590,10 +605,25 @@ mod tests {
             ]
         );
 
+        assert!(t.remote_echo(), "server echo accepted");
+
         // Repeated DO for an enabled option must not be answered again (no loops)
         reply.clear();
         t.feed(&[IAC, DO, OPT_NAWS], &mut data, &mut reply);
         assert!(reply.is_empty());
+    }
+
+    #[test]
+    fn telnet_server_can_turn_echo_off_again() {
+        let mut t = Telnet::new(80, 24);
+        let (mut data, mut reply) = (Vec::new(), Vec::new());
+        assert!(!t.remote_echo(), "no echo until the server offers it");
+        t.feed(&[IAC, WILL, OPT_ECHO], &mut data, &mut reply);
+        assert!(t.remote_echo());
+        reply.clear();
+        t.feed(&[IAC, WONT, OPT_ECHO], &mut data, &mut reply);
+        assert!(!t.remote_echo());
+        assert_eq!(reply, [IAC, DONT, OPT_ECHO]);
     }
 
     #[test]

@@ -1827,7 +1827,7 @@ fn sessions_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("sessions.json"))
 }
 
-fn write_sessions(path: &std::path::Path, data: &serde_json::Value) -> Result<(), String> {
+fn write_json_file(path: &std::path::Path, data: &serde_json::Value) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -1857,7 +1857,7 @@ async fn sessions_load(
             // Rewrite the file right away so plaintext passwords don't linger on disk
             let mut stripped = data.clone();
             secrets::extract(&mut stripped, &cache);
-            write_sessions(&path, &stripped)?;
+            write_json_file(&path, &stripped)?;
         }
         Ok(Some(data))
     })
@@ -1878,10 +1878,38 @@ async fn sessions_save(
     tokio::task::spawn_blocking(move || {
         let mut data = data;
         secrets::extract(&mut data, &cache);
-        write_sessions(&path, &data)
+        write_json_file(&path, &data)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+// ─── Other user data (macros) ─────────────────────────────────────────────────
+
+/// Plain JSON documents next to sessions.json. Only known names are accepted,
+/// so the frontend can't read or write arbitrary files through this.
+const USER_DATA_FILES: &[&str] = &["macros"];
+
+fn user_data_path(app: &AppHandle, name: &str) -> Result<std::path::PathBuf, String> {
+    if !USER_DATA_FILES.contains(&name) {
+        return Err(format!("Unknown data file {name}"));
+    }
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join(format!("{name}.json")))
+}
+
+#[tauri::command]
+async fn user_data_load(app: AppHandle, name: String) -> Result<Option<serde_json::Value>, String> {
+    let path = user_data_path(&app, &name)?;
+    match std::fs::read_to_string(&path) {
+        Ok(s) => serde_json::from_str(&s).map(Some).map_err(|e| e.to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
+async fn user_data_save(app: AppHandle, name: String, data: serde_json::Value) -> Result<(), String> {
+    write_json_file(&user_data_path(&app, &name)?, &data)
 }
 
 // ─── Session import / export files ────────────────────────────────────────────
@@ -1941,6 +1969,8 @@ pub fn run() {
             sessions_load,
             sessions_save,
             import_read_file,
+            user_data_load,
+            user_data_save,
             export_write_file,
             transfer_cancel,
             connections_reset,

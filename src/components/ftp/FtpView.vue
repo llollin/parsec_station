@@ -45,6 +45,9 @@
             @refresh="refreshLocal"
             @mkdir="mkdirLocal"
             @focus="activePanel = 'local'"
+            :drag-id="`${tab.id}:local`"
+            :accept-from="`${tab.id}:remote`"
+            @drop="downloadSelected"
           />
         </div>
 
@@ -66,6 +69,9 @@
             @refresh="refreshRemote"
             @mkdir="mkdirRemote"
             @focus="activePanel = 'remote'"
+            :drag-id="`${tab.id}:remote`"
+            :accept-from="`${tab.id}:local`"
+            @drop="uploadSelected"
           />
         </div>
       </div>
@@ -160,6 +166,7 @@
 </template>
 
 <script setup lang="ts">
+import { isEditableTarget } from '@/utils/dom'
 import { confirmDialog, notify } from '@/utils/dialogs'
 import { joinPath } from '@/utils/path'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
@@ -360,17 +367,30 @@ function cleanupListeners() {
 
 // ── Directory navigation ─────────────────────────────────────────────────────
 
+// The panel only moves to a folder that could actually be read; otherwise the
+// old folder stays current (transfers must never target a bad path)
 async function navigateLocal(path: string) {
+  const previous = localPath.value
   localPath.value = path
-  await refreshLocal()
+  const error = await refreshLocal()
+  if (error) {
+    localPath.value = previous
+    notify(`Can't open ${path}: ${error}`)
+  }
 }
 
 async function navigateRemote(path: string) {
+  const previous = remotePath.value
   remotePath.value = path
-  await refreshRemote()
+  const error = await refreshRemote()
+  if (error) {
+    remotePath.value = previous
+    notify(`Can't open ${path}: ${error}`)
+  }
 }
 
-async function refreshLocal() {
+/** Returns the error, if listing failed. */
+async function refreshLocal(): Promise<string | null> {
   localLoading.value = true
   try {
     if (hasTauri) {
@@ -380,12 +400,15 @@ async function refreshLocal() {
     }
   } catch (e) {
     console.error('local_list_dir failed:', e)
+    return String(e)
   } finally {
     localLoading.value = false
   }
+  return null
 }
 
-async function refreshRemote() {
+/** Returns the error, if listing failed. */
+async function refreshRemote(): Promise<string | null> {
   remoteLoading.value = true
   try {
     if (hasTauri) {
@@ -398,9 +421,11 @@ async function refreshRemote() {
     }
   } catch (e) {
     console.error('ftp_list_dir failed:', e)
+    return String(e)
   } finally {
     remoteLoading.value = false
   }
+  return null
 }
 
 // ── File operations ──────────────────────────────────────────────────────────
@@ -551,6 +576,8 @@ async function commitMkdir(name: string) {
 // ── Keyboard shortcuts ───────────────────────────────────────────────────────
 
 function onGlobalKeyDown(e: KeyboardEvent) {
+  // Delete/F2/F5/F7 act on files — never while typing in a field (path bar, dialogs)
+  if (isEditableTarget(e.target)) return
   if (e.key === 'F5')     { e.preventDefault(); activePanel.value === 'local' ? uploadSelected() : downloadSelected() }
   if (e.key === 'Delete') { e.preventDefault(); deleteSelected() }
   if (e.key === 'F2')     { e.preventDefault(); renameSelected() }

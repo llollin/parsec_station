@@ -3,7 +3,7 @@ import { ref, watch } from 'vue'
 import type { SessionType } from '@/types'
 import type { SessionSort, SessionGroupBy } from '@/utils/sessionView'
 
-export type ActivityPanel = 'sessions' | 'sftp'
+export type ActivityPanel = 'sessions' | 'sftp' | 'macros'
 
 const VIEW_PREFS_KEY = 'parsec.sessionView'
 
