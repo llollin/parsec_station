@@ -18,6 +18,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
 mod forward;
+mod rdp;
 mod secrets;
 mod term;
 use forward::{ForwardSpec, ForwardStatus, RemoteForwards};
@@ -260,10 +261,15 @@ impl client::Handler for ClientHandler {
         connected_port: u32,
         _originator_address: &str,
         _originator_port: u32,
+        reply: client::ChannelOpenHandle,
         _session: &mut client::Session,
     ) -> impl std::future::Future<Output = Result<(), Self::Error>> + Send {
-        forward::accept_remote(channel, connected_port, &self.remote_forwards);
-        async { Ok(()) }
+        let forwards = self.remote_forwards.clone();
+        async move {
+            reply.accept().await;
+            forward::accept_remote(channel, connected_port, &forwards);
+            Ok(())
+        }
     }
 
     /// Verifies the server key against ~/.ssh/known_hosts (shared with OpenSSH).
@@ -271,9 +277,15 @@ impl client::Handler for ClientHandler {
     /// remember it on acceptance (trust on first use).
     fn check_server_key(
         &mut self,
-        server_public_key: &russh::keys::ssh_key::PublicKey,
+        server_key: &russh::keys::PublicKeyOrCertificate,
     ) -> impl std::future::Future<Output = Result<bool, Self::Error>> + Send {
-        let key = server_public_key.clone();
+        // A host certificate is checked by its key, like a plain host key
+        let key = match server_key {
+            russh::keys::PublicKeyOrCertificate::PublicKey { key, .. } => key.clone(),
+            russh::keys::PublicKeyOrCertificate::Certificate(cert) => {
+                russh::keys::PublicKey::from(cert.public_key().clone())
+            }
+        };
         let app = self.app.clone();
         let host = self.host.clone();
         let port = self.port;
@@ -1737,6 +1749,7 @@ async fn connections_reset(
     sftp_state: State<'_, SftpState>,
     ftp_state: State<'_, FtpState>,
     term_state: State<'_, TermState>,
+    rdp_sessions: State<'_, rdp::RdpSessions>,
 ) -> Result<(), String> {
     for (_, conn) in ssh_state.0.lock().await.drain() {
         let _ = conn.cmd_tx.send(SshCmd::Disconnect).await;
@@ -1749,6 +1762,7 @@ async fn connections_reset(
         }
     });
     term::disconnect_all(&term_state).await;
+    rdp::close_all(&rdp_sessions).await;
     Ok(())
 }
 
@@ -1948,6 +1962,7 @@ pub fn run() {
         .manage(HostKeyState(Arc::new(Mutex::new(HashMap::new()))))
         .manage(SecretCache::default())
         .manage(TermState::default())
+        .manage(rdp::RdpSessions::default())
         .manage(TransferCancel::default())
         .invoke_handler(tauri::generate_handler![
             ssh_connect,
@@ -1966,6 +1981,9 @@ pub fn run() {
             ssh_keyboard_response,
             rdp_connect,
             rdp_disconnect,
+            rdp::rdp_open,
+            rdp::rdp_input,
+            rdp::rdp_close,
             sessions_load,
             sessions_save,
             import_read_file,

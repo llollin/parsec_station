@@ -130,6 +130,11 @@
               </div>
             </template>
 
+            <div v-if="form.type === 'rdp'" class="field field--span2">
+              <label class="field__label">Password</label>
+              <input v-model="form.password" class="field__input" type="password" placeholder="••••••••" autocomplete="off" />
+            </div>
+
             <template v-if="form.type === 'ftp'">
               <div class="field field--span2">
                 <label class="anon-label">
@@ -270,6 +275,10 @@
                   <input type="checkbox" v-model="rdp.ignoreCertificate" class="anon-checkbox" />
                   Ignore certificate errors
                 </label>
+                <label class="chk-label" title="Open in mstsc (Windows) or xfreerdp (Linux) instead of the built-in viewer">
+                  <input type="checkbox" v-model="rdp.externalClient" class="anon-checkbox" />
+                  External client
+                </label>
               </div>
 
               <div class="field field--span2 rdp-checks">
@@ -381,7 +390,7 @@ function setAuthMode(mode: 'password' | 'key') {
 function defaultRdp(): Required<RdpOptions> {
   return {
     domain: '', fullScreen: false, colorDepth: 32,
-    adminSession: false, ignoreCertificate: false,
+    adminSession: false, ignoreCertificate: false, externalClient: false,
     redirectClipboard: true, redirectDrives: false, redirectPrinters: false, redirectAudio: false,
     gatewayHost: '', gatewayPort: 443, gatewayUsername: '', gatewayPassword: '',
   }

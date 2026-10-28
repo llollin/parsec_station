@@ -16,6 +16,8 @@ export interface RdpOptions {
   gatewayPort?: number
   gatewayUsername?: string
   gatewayPassword?: string
+  /** Open in mstsc / xfreerdp instead of the built-in viewer */
+  externalClient?: boolean
 }
 
 /** Serial line settings. The device (COM3, /dev/ttyUSB0) is stored in `host`, the baud rate in `port`. */

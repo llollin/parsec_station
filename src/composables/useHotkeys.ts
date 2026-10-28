@@ -37,7 +37,7 @@ async function toggleFullscreen() {
 /** Focus is somewhere keys mean text editing: the terminal or a form field. */
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
-  if (target.closest('.xterm')) return true
+  if (target.closest('.xterm, .rdp-screen')) return true
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
 }
 
