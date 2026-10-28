@@ -1493,6 +1493,11 @@ async fn ftp_connect(
                 .map_err(|e| format!("TLS negotiation failed: {e}"))?;
         }
         ftp.login(&username, &password).map_err(|e| e.to_string())?;
+        // FTP starts in ASCII mode, which servers may apply line-ending conversion
+        // to (corrupting binaries) or refuse binary uploads in. Clients like
+        // FileZilla always switch to binary; a server without TYPE support is
+        // byte-exact anyway, so a failure here is not fatal.
+        let _ = ftp.transfer_type(suppaftp::types::FileType::Binary);
         Ok(FtpConn { inner: ftp })
     })
     .await
@@ -1670,7 +1675,20 @@ async fn ftp_upload(
                 "upload",
                 total,
             );
-            let mut stream = inner.put_with_stream(&remote_path).map_err(|e| e.to_string())?;
+            // Like FileZilla: CWD into the folder, then STOR a bare file name.
+            // Virtual folders of embedded servers (e.g. "/install:" on a
+            // Switch) may not accept an absolute path in STOR.
+            let (dir, name) = match remote_path.rfind('/') {
+                Some(0) => ("/", &remote_path[1..]),
+                Some(i) => (&remote_path[..i], &remote_path[i + 1..]),
+                None => ("", remote_path.as_str()),
+            };
+            if !dir.is_empty() {
+                inner.cwd(dir).map_err(|e| format!("Can't open folder {dir}: {e}"))?;
+            }
+            let mut stream = inner
+                .put_with_stream(name)
+                .map_err(|e| format!("Server refused the upload of {name}: {e}"))?;
             let mut buf = [0u8; 65536];
             let copied: Result<(), String> = loop {
                 if cancel.is_cancelled(&tab) {
@@ -1690,7 +1708,7 @@ async fn ftp_upload(
             // Closing the data connection ends the STOR either way
             let finalized = inner.finalize_put_stream(stream).map_err(|e| e.to_string());
             if copied.is_err() {
-                let _ = inner.rm(&remote_path); // partial upload
+                let _ = inner.rm(name); // partial upload, relative to the CWD above
             }
             copied.and(finalized)
         })();
