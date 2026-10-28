@@ -64,7 +64,7 @@
     <div v-if="deleting" class="node__confirm">
       <span class="node__confirm-text">
         Delete <strong>{{ group.name }}</strong>
-        <template v-if="totalCount"> + {{ totalCount }} session{{ totalCount > 1 ? 's' : '' }}</template>?
+        <template v-if="deleteCount"> + {{ deleteCount }} session{{ deleteCount > 1 ? 's' : '' }}</template>?
       </span>
       <div class="node__confirm-actions">
         <button class="node__confirm-btn" @click="deleting = false">No</button>
@@ -110,6 +110,13 @@ function countSessions(g: SessionGroup): number {
   return g.sessions.length + (g.children ?? []).reduce((acc, c) => acc + countSessions(c), 0)
 }
 const totalCount = computed(() => countSessions(props.group))
+
+// The shown group may be a search-filtered copy — deleting removes the stored
+// group with everything in it, so count that one
+const deleteCount = computed(() => {
+  const stored = sessions.allGroups.find(g => g.id === props.group.id)
+  return stored ? countSessions(stored) : totalCount.value
+})
 
 function toggle() {
   if (renamingId.value === props.group.id) return

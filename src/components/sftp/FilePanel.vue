@@ -2,7 +2,8 @@
   <div
     class="fpanel"
     :class="{ 'fpanel--active': active }"
-    @click="$emit('focus')"
+    @mousedown.capture="$emit('focus')"
+    @focusin="$emit('focus')"
     @keydown="onKeyDown"
     tabindex="0"
     ref="rootEl"
