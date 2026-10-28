@@ -22,7 +22,7 @@
     "@xterm/xterm": "^6.0.0",
     "lucide-vue-next": "^0.414.0",
     "pinia": "^2.1.7",
-    "vue": "^3.4.21"
+    "vue": "^3.5.44"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.11.2",
@@ -32,5 +32,10 @@
     "vite": "^5.2.0",
     "vitest": "^2.1.9",
     "vue-tsc": "^2.0.6"
+  },
+  "overrides": {
+    "postcss": "8.5.30",
+    "@babel/parser": "7.29.9",
+    "@babel/types": "7.29.8"
   }
 }
