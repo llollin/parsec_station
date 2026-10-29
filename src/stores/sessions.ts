@@ -103,6 +103,11 @@ export const useSessionsStore = defineStore('sessions', () => {
           // Sessions kept in the Favorites folder count as starred
           if (g.id === 'favorites') s.isFavorite = true
         }))
+        // Older versions changed `group` on edit without moving the session
+        const all = flattenGroups(saved)
+        for (const g of all) {
+          for (let i = g.sessions.length - 1; i >= 0; i--) moveToOwnGroup(g, i, all)
+        }
         groups.value = saved
       }
     } catch (e) {
@@ -214,9 +219,28 @@ export const useSessionsStore = defineStore('sessions', () => {
     return null
   }
 
+  /**
+   * The tree is what the sidebar shows, `session.group` is only a field, so
+   * changing the folder means moving the session between `sessions` arrays.
+   */
+  function moveToOwnGroup(from: SessionGroup, idx: number, all: SessionGroup[]) {
+    const s = from.sessions[idx]
+    if (!s.group || s.group === from.id) return
+    const target = all.find(g => g.id === s.group)
+    if (!target) { s.group = from.id; return }
+    from.sessions.splice(idx, 1)
+    target.sessions.push(s)
+  }
+
   function updateSession(sessionId: string, updates: Partial<Omit<Session, 'id' | 'status'>>) {
-    const s = allSessions.value.find(s => s.id === sessionId)
-    if (s) Object.assign(s, updates)
+    const all = flattenGroups(groups.value)
+    for (const g of all) {
+      const idx = g.sessions.findIndex(s => s.id === sessionId)
+      if (idx === -1) continue
+      Object.assign(g.sessions[idx], updates)
+      moveToOwnGroup(g, idx, all)
+      return
+    }
   }
 
   function sessionKey(s: Session): string {

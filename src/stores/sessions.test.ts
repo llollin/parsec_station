@@ -35,6 +35,35 @@ describe('sessions store — duplicateSession', () => {
   })
 })
 
+describe('sessions store — updateSession', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  it('moves the session when its folder changes', () => {
+    const store = useSessionsStore()
+    const from = store.groups[0]
+    const to = store.allGroups.find(g => g.id !== from.id)!
+    const session = from.sessions[0]
+
+    store.updateSession(session.id, { group: to.id, name: 'renamed' })
+
+    expect(from.sessions.some(x => x.id === session.id)).toBe(false)
+    const moved = to.sessions.find(x => x.id === session.id)!
+    expect(moved.name).toBe('renamed')
+    expect(moved.group).toBe(to.id)
+  })
+
+  it('keeps the session in place when the target folder is gone', () => {
+    const store = useSessionsStore()
+    const from = store.groups[0]
+    const session = from.sessions[0]
+
+    store.updateSession(session.id, { group: 'missing' })
+
+    expect(from.sessions[0].id).toBe(session.id)
+    expect(from.sessions[0].group).toBe(from.id)
+  })
+})
+
 describe('sessions store — importGroups', () => {
   beforeEach(() => setActivePinia(createPinia()))
 

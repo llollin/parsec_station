@@ -2,12 +2,7 @@
   <header class="titlebar">
     <div class="titlebar__left">
       <div class="titlebar__brand">
-        <svg class="titlebar__logo" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <circle cx="10" cy="10" r="8.5" stroke="#388bfd" stroke-width="1.5"/>
-          <path d="M6 10 L10 6 L14 10 L10 14 Z" fill="#388bfd" fill-opacity=".5"/>
-          <circle cx="10" cy="10" r="3" fill="#388bfd"/>
-          <path d="M10 2 L10 6 M10 14 L10 18 M2 10 L6 10 M14 10 L18 10" stroke="#388bfd" stroke-width="1.5" stroke-opacity=".4" stroke-linecap="round"/>
-        </svg>
+        <img class="titlebar__logo" :src="logoUrl" alt="" draggable="false" />
         <span class="titlebar__name">Parsec</span>
       </div>
     </div>
@@ -32,6 +27,7 @@
 <script setup lang="ts">
 import { ZapIcon, MinusIcon, SquareIcon, XIcon } from 'lucide-vue-next'
 import { useUiStore } from '@/stores/ui'
+import logoUrl from '@/assets/logo.png'
 
 const ui = useUiStore()
 
@@ -83,8 +79,8 @@ async function winClose() {
 }
 
 .titlebar__logo {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
 }
 

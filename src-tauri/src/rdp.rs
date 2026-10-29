@@ -26,12 +26,20 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot, Mutex};
 
+use crate::rdp_clipboard::{self, NativeClipboard};
+use ironrdp_cliprdr::backend::ClipboardMessage;
+use ironrdp_cliprdr::CliprdrClient;
+
 /// Open sessions by tab id: the sender drives the session task.
 #[derive(Default)]
 pub struct RdpSessions(Arc<Mutex<HashMap<String, mpsc::UnboundedSender<RdpCmd>>>>);
 
 pub enum RdpCmd {
     Input(Vec<InputOp>),
+    /// From the OS clipboard bridge
+    Clipboard(ClipboardMessage),
+    /// The view got focus — offer the local clipboard again
+    ClipboardSync,
     Close,
 }
 
@@ -64,9 +72,15 @@ pub struct RdpOpenConfig {
     color_depth: Option<u32>,
     #[serde(default)]
     ignore_certificate: bool,
+    #[serde(default = "default_true")]
+    redirect_clipboard: bool,
     /// Key fingerprint the user agreed to trust after a CERT_UNKNOWN/CERT_CHANGED answer
     #[serde(default)]
     trust_fingerprint: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Serialize)]
@@ -104,6 +118,7 @@ pub async fn rdp_open(
     let (tx, rx) = mpsc::unbounded_channel();
     sessions.0.lock().await.insert(tab_id.clone(), tx.clone());
     let map = sessions.0.clone();
+    let clipboard_tx = tx.clone();
     let forget = move || async move {
         // Unless a newer session already took the tab
         let mut map = map.lock().await;
@@ -122,7 +137,15 @@ pub async fn rdp_open(
     let (ready_tx, ready_rx) = oneshot::channel();
     std::thread::spawn(move || {
         runtime.block_on(async move {
-            let (result, framed) = match connect(&app, &config).await {
+            // Lives as long as the session; without it the session still works
+            let clipboard = if config.redirect_clipboard {
+                rdp_clipboard::start(clipboard_tx)
+                    .inspect_err(|e| eprintln!("RDP clipboard unavailable: {e}"))
+                    .ok()
+            } else {
+                None
+            };
+            let (result, framed) = match connect(&app, &config, clipboard.as_ref()).await {
                 Ok(c) => c,
                 Err(e) => {
                     forget().await;
@@ -134,7 +157,7 @@ pub async fn rdp_open(
                 width: result.desktop_size.width,
                 height: result.desktop_size.height,
             }));
-            let outcome = run_session(framed, result, frames, rx).await;
+            let outcome = run_session(framed, result, frames, rx, clipboard.as_ref()).await;
             let tab_id = forget().await;
             let _ = app.emit(&format!("rdp_closed_{tab_id}"), outcome.err());
         })
@@ -146,6 +169,14 @@ pub async fn rdp_open(
 pub async fn rdp_input(tab_id: String, ops: Vec<InputOp>, sessions: State<'_, RdpSessions>) -> Result<(), String> {
     if let Some(tx) = sessions.0.lock().await.get(&tab_id) {
         let _ = tx.send(RdpCmd::Input(ops));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn rdp_clipboard_sync(tab_id: String, sessions: State<'_, RdpSessions>) -> Result<(), String> {
+    if let Some(tx) = sessions.0.lock().await.get(&tab_id) {
+        let _ = tx.send(RdpCmd::ClipboardSync);
     }
     Ok(())
 }
@@ -233,7 +264,11 @@ fn connector_config(config: &RdpOpenConfig) -> Result<ironrdp_connector::Config,
     })
 }
 
-async fn connect(app: &AppHandle, config: &RdpOpenConfig) -> Result<(ConnectionResult, UpgradedFramed), String> {
+async fn connect(
+    app: &AppHandle,
+    config: &RdpOpenConfig,
+    clipboard: Option<&NativeClipboard>,
+) -> Result<(ConnectionResult, UpgradedFramed), String> {
     let stream = TcpStream::connect((config.host.as_str(), config.port))
         .await
         .map_err(|e| format!("Cannot reach {}:{} — {e}", config.host, config.port))?;
@@ -242,6 +277,9 @@ async fn connect(app: &AppHandle, config: &RdpOpenConfig) -> Result<(ConnectionR
 
     let mut framed = TokioFramed::new(stream);
     let mut connector = ClientConnector::new(connector_config(config)?, client_addr);
+    if let Some(clipboard) = clipboard {
+        connector.attach_static_channel(clipboard.channel());
+    }
     let should_upgrade = ironrdp_tokio::connect_begin(&mut framed, &mut connector)
         .await
         .map_err(connector_error)?;
@@ -409,11 +447,34 @@ fn send(frames: &Channel<InvokeResponseBody>, msg: Vec<u8>) -> Result<(), String
     frames.send(InvokeResponseBody::Raw(msg)).map_err(|e| e.to_string())
 }
 
+/// A message of the OS clipboard bridge → CLIPRDR PDUs for the server
+fn clipboard_message(stage: &mut ActiveStage, message: ClipboardMessage) -> Result<Vec<ActiveStageOutput>, String> {
+    let Some(cliprdr) = stage.get_svc_processor_mut::<CliprdrClient>() else {
+        return Ok(Vec::new());
+    };
+    let messages = match message {
+        ClipboardMessage::SendInitiateCopy(formats) => cliprdr.initiate_copy(&formats),
+        ClipboardMessage::SendInitiateFileCopy(files) => cliprdr.initiate_file_copy(files),
+        ClipboardMessage::SendFormatData(response) => cliprdr.submit_format_data(response),
+        ClipboardMessage::SendInitiatePaste(format) => cliprdr.initiate_paste(format),
+        ClipboardMessage::SendFileContentsRequest(request) => cliprdr.request_file_contents(request),
+        ClipboardMessage::SendFileContentsResponse(response) => cliprdr.submit_file_contents(response),
+        ClipboardMessage::Error(e) => {
+            eprintln!("RDP clipboard: {e}");
+            return Ok(Vec::new());
+        }
+    }
+    .map_err(|e| format!("Clipboard: {e}"))?;
+    let frame = stage.process_svc_processor_messages(messages).map_err(|e| e.to_string())?;
+    Ok(vec![ActiveStageOutput::ResponseFrame(frame)])
+}
+
 async fn run_session(
     framed: UpgradedFramed,
     result: ConnectionResult,
     frames: Channel<InvokeResponseBody>,
     mut rx: mpsc::UnboundedReceiver<RdpCmd>,
+    clipboard: Option<&NativeClipboard>,
 ) -> Result<(), String> {
     let (mut reader, mut writer) = split_tokio_framed(framed);
     let size = result.desktop_size;
@@ -434,6 +495,8 @@ async fn run_session(
     let mut input = Database::new();
     let mut dirty: Option<InclusiveRectangle> = None;
     let mut tick = tokio::time::interval(FRAME_INTERVAL);
+    // Drives clipboard lock timeouts
+    let mut clipboard_tick = tokio::time::interval(Duration::from_secs(5));
     let mut closing = false;
 
     loop {
@@ -451,6 +514,13 @@ async fn run_session(
                     }
                     stage.process_fastpath_input(&mut image, &events).map_err(|e| e.to_string())?
                 }
+                Some(RdpCmd::Clipboard(message)) => clipboard_message(&mut stage, message)?,
+                Some(RdpCmd::ClipboardSync) => {
+                    if let Some(clipboard) = clipboard {
+                        clipboard.sync();
+                    }
+                    Vec::new()
+                }
                 Some(RdpCmd::Close) | None => {
                     if closing {
                         return Ok(());
@@ -458,6 +528,14 @@ async fn run_session(
                     closing = true;
                     stage.graceful_shutdown().map_err(|e| e.to_string())?
                 }
+            },
+            _ = clipboard_tick.tick() => match stage.get_svc_processor_mut::<CliprdrClient>() {
+                Some(cliprdr) => {
+                    let messages = cliprdr.drive_timeouts().map_err(|e| e.to_string())?;
+                    let frame = stage.process_svc_processor_messages(messages).map_err(|e| e.to_string())?;
+                    if frame.is_empty() { Vec::new() } else { vec![ActiveStageOutput::ResponseFrame(frame)] }
+                }
+                None => Vec::new(),
             },
             _ = tick.tick() => {
                 if let Some(r) = dirty.take() {

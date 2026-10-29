@@ -4,13 +4,7 @@
     <!-- ── Hero ─────────────────────────────────────────────────────────── -->
     <div class="welcome__hero">
       <div class="welcome__logo-wrap">
-        <svg class="welcome__logo" viewBox="0 0 48 48" fill="none">
-          <circle cx="24" cy="24" r="22" stroke="#388bfd" stroke-width="2"/>
-          <path d="M12 24 L24 12 L36 24 L24 36 Z" fill="#388bfd" fill-opacity=".35"/>
-          <circle cx="24" cy="24" r="7" fill="#388bfd"/>
-          <path d="M24 2 L24 12 M24 36 L24 46 M2 24 L12 24 M36 24 L46 24"
-            stroke="#388bfd" stroke-width="2" stroke-opacity=".4" stroke-linecap="round"/>
-        </svg>
+        <img class="welcome__logo" :src="logoUrl" alt="" draggable="false" />
       </div>
       <div class="welcome__hero-text">
         <h1 class="welcome__title">Parsec</h1>
@@ -122,6 +116,7 @@ import { useSessionsStore } from '@/stores/sessions'
 import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
 import { HOTKEYS } from '@/composables/useHotkeys'
+import logoUrl from '@/assets/logo.png'
 
 const sessions = useSessionsStore()
 const tabs     = useTabsStore()
@@ -221,7 +216,7 @@ const shortcuts = HOTKEYS
   box-shadow: 0 0 28px rgba(56,139,253,.12);
   flex-shrink: 0;
 }
-.welcome__logo { width: 32px; height: 32px; }
+.welcome__logo { width: 42px; height: 42px; }
 
 .welcome__hero-text { display: flex; flex-direction: column; gap: 1px; }
 

@@ -49,6 +49,7 @@
         @contextmenu.prevent
         @keydown="onKey($event, true)"
         @keyup="onKey($event, false)"
+        @focus="syncClipboard"
         @blur="queueInput({ t: 'releaseAll' })"
       />
 
@@ -190,6 +191,7 @@ async function connect(trustFingerprint?: string) {
         height: Math.floor(body?.clientHeight ?? 800),
         colorDepth: opts?.colorDepth,
         ignoreCertificate: opts?.ignoreCertificate ?? false,
+        redirectClipboard: opts?.redirectClipboard ?? true,
         trustFingerprint,
       },
       frames,
@@ -288,8 +290,17 @@ function onKey(e: KeyboardEvent, down: boolean) {
   e.stopPropagation()
   const code = scancodeFor(e.code)
   if (code !== undefined) queueInput({ t: 'key', code, down })
-  // No physical key (IME, auto-type of a password manager): send the character itself
-  else if ([...e.key].length === 1) queueInput({ t: 'unicode', ch: e.key, down })
+  // No physical key (IME, auto-type of a password manager): send the character itself.
+  // Its keyup carries no character, so the release goes out right with the press
+  else if (down && [...e.key].length === 1) {
+    queueInput({ t: 'unicode', ch: e.key, down: true })
+    queueInput({ t: 'unicode', ch: e.key, down: false })
+  }
+}
+
+/** Something may have been copied elsewhere in Parsec — offer it to the server */
+function syncClipboard() {
+  if (props.tab.status === 'connected') invoke('rdp_clipboard_sync', { tabId: props.tab.id }).catch(() => {})
 }
 
 function sendCtrlAltDel() {

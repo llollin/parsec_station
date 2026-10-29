@@ -19,6 +19,7 @@ use tokio::sync::{mpsc, oneshot, Mutex};
 
 mod forward;
 mod rdp;
+mod rdp_clipboard;
 mod secrets;
 mod term;
 use forward::{ForwardSpec, ForwardStatus, RemoteForwards};
@@ -1984,6 +1985,7 @@ pub fn run() {
             rdp::rdp_open,
             rdp::rdp_input,
             rdp::rdp_close,
+            rdp::rdp_clipboard_sync,
             sessions_load,
             sessions_save,
             import_read_file,
