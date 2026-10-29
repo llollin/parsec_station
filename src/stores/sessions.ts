@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch, toRaw } from 'vue'
 import type { Session, SessionGroup } from '@/types'
+import { t } from '@/i18n'
 
 const MOCK_GROUPS: SessionGroup[] = [
   {
@@ -208,7 +209,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       const copy: Session = {
         ...structuredClone(toRaw(original)),
         id: `s${Date.now().toString(36)}d`,
-        name: `${original.name} (copy)`,
+        name: t('sessionItem.copyName', { name: original.name }),
         status: 'idle',
         isFavorite: false,
         lastConnected: undefined,

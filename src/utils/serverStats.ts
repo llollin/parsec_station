@@ -3,6 +3,8 @@
  * connection. Parsing is kept pure so it can be tested without a server.
  */
 
+import { t } from '@/i18n'
+
 const SEP = '@@'
 
 /** Plain POSIX-ish shell: works with bash, dash, zsh and fish login shells. */
@@ -118,8 +120,8 @@ export function computeStats(prev: RawSample | null, cur: RawSample): ServerStat
 
 export function formatUptime(sec: number): string {
   const days = Math.floor(sec / 86400)
-  if (days >= 1) return `${days} ${days === 1 ? 'day' : 'days'}`
+  if (days >= 1) return t('units.days', days)
   const hours = Math.floor(sec / 3600)
-  if (hours >= 1) return `${hours} h`
-  return `${Math.max(1, Math.floor(sec / 60))} min`
+  if (hours >= 1) return t('units.hours', { n: hours })
+  return t('units.minutes', { n: Math.max(1, Math.floor(sec / 60)) })
 }

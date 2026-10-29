@@ -3,31 +3,29 @@
     <div class="hkdlg-box" role="alertdialog" aria-labelledby="hkdlg-title">
       <div class="hkdlg-box__header">
         <ShieldAlertIcon :size="15" class="hkdlg-box__icon" />
-        <span id="hkdlg-title">Unknown host key</span>
+        <span id="hkdlg-title">{{ t('hostKey.title') }}</span>
       </div>
       <div class="hkdlg-box__body">
-        <p>
-          The authenticity of <b class="mono">{{ hostLabel }}</b> can't be established.
-          This host is not in <span class="mono">~/.ssh/known_hosts</span>.
-        </p>
+        <i18n-t keypath="hostKey.text" tag="p" scope="global">
+          <template #host><b class="mono">{{ hostLabel }}</b></template>
+          <template #file><span class="mono">~/.ssh/known_hosts</span></template>
+        </i18n-t>
         <div class="hkdlg-field">
-          <span class="hkdlg-field__label">Key type</span>
+          <span class="hkdlg-field__label">{{ t('hostKey.keyType') }}</span>
           <span class="mono">{{ current.keyType }}</span>
         </div>
         <div class="hkdlg-field">
-          <span class="hkdlg-field__label">Fingerprint</span>
+          <span class="hkdlg-field__label">{{ t('hostKey.fingerprint') }}</span>
           <span class="mono hkdlg-field__fp">{{ current.fingerprint }}</span>
         </div>
-        <p class="hkdlg-hint">
-          Compare the fingerprint with the one shown by the server administrator
-          (<span class="mono">ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub</span>).
-          If you accept, the key is saved and checked on every future connection.
-        </p>
+        <i18n-t keypath="hostKey.hint" tag="p" class="hkdlg-hint" scope="global">
+          <template #command><span class="mono">ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub</span></template>
+        </i18n-t>
       </div>
       <div class="hkdlg-box__footer">
-        <button class="hkdlg-btn hkdlg-btn--ghost" @click="respond(false)">Reject</button>
+        <button class="hkdlg-btn hkdlg-btn--ghost" @click="respond(false)">{{ t('hostKey.reject') }}</button>
         <button ref="acceptBtn" class="hkdlg-btn hkdlg-btn--primary" @click="respond(true)">
-          Accept and save
+          {{ t('hostKey.accept') }}
         </button>
       </div>
     </div>
@@ -39,6 +37,9 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { ShieldAlertIcon } from 'lucide-vue-next'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 interface HostKeyPrompt {
   id: string

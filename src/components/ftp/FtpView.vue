@@ -10,20 +10,20 @@
         <span class="ftp-dot" :class="`dot--${tab.status}`" />
         <span class="ftp-toolbar__title">{{ tab.title }}</span>
         <span class="ftp-toolbar__host mono">
-          {{ isAnonymous ? 'anonymous@' : (tab.username ? tab.username + '@' : '') }}{{ tab.host }}:{{ tab.port }}
+          {{ isAnonymous ? `${t('common.anonymous')}@` : (tab.username ? tab.username + '@' : '') }}{{ tab.host }}:{{ tab.port }}
         </span>
-        <span v-if="isAnonymous" class="ftp-anon-badge">Anonymous</span>
+        <span v-if="isAnonymous" class="ftp-anon-badge">{{ t('transfer.anonymousBadge') }}</span>
         <span
           v-if="tab.ftpOptions?.tls"
           class="ftp-anon-badge ftp-tls-badge"
-          :title="tab.ftpOptions?.acceptInvalidCerts ? 'Encrypted, but the server certificate is not verified' : 'Encrypted (FTPS)'"
-        >{{ tab.ftpOptions?.acceptInvalidCerts ? 'TLS · unverified' : 'TLS' }}</span>
+          :title="tab.ftpOptions?.acceptInvalidCerts ? t('transfer.tlsUnverifiedTitle') : t('transfer.tlsTitle')"
+        >{{ tab.ftpOptions?.acceptInvalidCerts ? t('transfer.tlsUnverified') : 'TLS' }}</span>
       </div>
       <div class="ftp-toolbar__right">
-        <button class="ftp-tbtn" title="Reconnect" @click="reconnect" v-if="tab.status === 'error'">
+        <button class="ftp-tbtn" :title="t('common.reconnect')" @click="reconnect" v-if="tab.status === 'error'">
           <RefreshCwIcon :size="13" />
         </button>
-        <button class="ftp-tbtn" title="Disconnect" @click="disconnect">
+        <button class="ftp-tbtn" :title="t('common.disconnect')" @click="disconnect">
           <UnplugIcon :size="13" />
         </button>
       </div>
@@ -36,7 +36,7 @@
         <div class="ftp-panel-left" :style="{ width: leftWidth + 'px' }">
           <FilePanel
             ref="localPanelRef"
-            label="Local"
+            :label="t('transfer.local')"
             :path="localPath"
             :entries="localEntries"
             :loading="localLoading"
@@ -54,13 +54,13 @@
         <div
           class="ftp-splitter"
           @mousedown.prevent="startResize"
-          title="Drag to resize"
+          :title="t('transfer.dragResize')"
         />
 
         <div class="ftp-panel-right">
           <FilePanel
             ref="remotePanelRef"
-            label="Remote (FTP)"
+            :label="t('transfer.remoteFtp')"
             :path="remotePath"
             :entries="remoteEntries"
             :loading="remoteLoading"
@@ -81,10 +81,10 @@
         <div class="ftp-spinner" />
         <div>
           <p class="ftp-overlay__title">
-            Connecting to <strong>{{ tab.host }}</strong>
+            <i18n-t keypath="transfer.connectingTo" scope="global"><template #host><strong>{{ tab.host }}</strong></template></i18n-t>
           </p>
           <p class="ftp-overlay__sub">
-            {{ isAnonymous ? 'anonymous' : tab.username }} · FTP port {{ tab.port }}
+            {{ isAnonymous ? t('common.anonymous') : tab.username }} · {{ t('transfer.ftpPort', { n: tab.port }) }}
           </p>
         </div>
       </div>
@@ -92,7 +92,7 @@
       <!-- Error overlay -->
       <div v-if="tab.status === 'error'" class="ftp-overlay ftp-error">
         <AlertCircleIcon :size="32" />
-        <p class="ftp-overlay__msg">{{ errorMsg || 'Connection failed' }}</p>
+        <p class="ftp-overlay__msg">{{ errorMsg || t('terminal.connectionFailed') }}</p>
         <button class="ftp-error__retry" @click="reconnect">
           <RefreshCwIcon :size="13" /> Retry
         </button>
@@ -101,21 +101,21 @@
 
     <!-- Action bar -->
     <div class="ftp-actions" v-if="tab.status === 'connected'">
-      <button class="ftp-action-btn ftp-action-btn--primary" @click="uploadSelected" :disabled="busy" title="Upload selected (F5)">
-        <UploadIcon :size="13" /> Upload ↑
+      <button class="ftp-action-btn ftp-action-btn--primary" @click="uploadSelected" :disabled="busy" :title="t('transfer.uploadSelected')">
+        <UploadIcon :size="13" /> {{ t('transfer.uploadBtn') }}
       </button>
-      <button class="ftp-action-btn ftp-action-btn--primary" @click="downloadSelected" :disabled="busy" title="Download selected (F5)">
-        <DownloadIcon :size="13" /> Download ↓
+      <button class="ftp-action-btn ftp-action-btn--primary" @click="downloadSelected" :disabled="busy" :title="t('transfer.downloadSelected')">
+        <DownloadIcon :size="13" /> {{ t('transfer.downloadBtn') }}
       </button>
       <div class="ftp-actions__sep" />
-      <button class="ftp-action-btn" @click="deleteSelected" :disabled="busy" title="Delete (Delete)">
-        <Trash2Icon :size="13" /> Delete
+      <button class="ftp-action-btn" @click="deleteSelected" :disabled="busy" :title="t('transfer.deleteKey')">
+        <Trash2Icon :size="13" /> {{ t('common.delete') }}
       </button>
-      <button class="ftp-action-btn" @click="renameSelected" :disabled="busy" title="Rename (F2)">
-        <PencilIcon :size="13" /> Rename
+      <button class="ftp-action-btn" @click="renameSelected" :disabled="busy" :title="t('transfer.renameKey')">
+        <PencilIcon :size="13" /> {{ t('common.rename') }}
       </button>
-      <button class="ftp-action-btn" @click="mkdirActive" :disabled="busy" title="New folder (F7)">
-        <FolderPlusIcon :size="13" /> New Folder
+      <button class="ftp-action-btn" @click="mkdirActive" :disabled="busy" :title="t('transfer.newFolderKey')">
+        <FolderPlusIcon :size="13" /> {{ t('transfer.newFolderBtn') }}
       </button>
     </div>
 
@@ -129,15 +129,15 @@
       </div>
       <span class="ftp-progress__pct">{{ transferPct }}%</span>
       <span v-if="transfer.count > 1" class="ftp-progress__count">{{ transfer.index }}/{{ transfer.count }}</span>
-      <button class="xfer-cancel" :disabled="cancelRequested" title="Cancel the transfer" @click="cancelTransfer">
-        {{ cancelRequested ? 'Cancelling…' : 'Cancel' }}
+      <button class="xfer-cancel" :disabled="cancelRequested" :title="t('transfer.cancelTransfer')" @click="cancelTransfer">
+        {{ cancelRequested ? t('common.cancelling') : t('common.cancel') }}
       </button>
     </div>
 
     <!-- Rename dialog -->
     <div class="ftp-overlay ftp-rename-overlay" v-if="renameTarget" @keydown.stop @click.self="renameTarget = null">
       <div class="rename-box">
-        <div class="rename-box__header">Rename</div>
+        <div class="rename-box__header">{{ t('common.rename') }}</div>
         <input
           class="rename-input"
           v-model="renameName"
@@ -147,8 +147,8 @@
           spellcheck="false"
         />
         <div class="rename-box__footer">
-          <button class="cred-btn cred-btn--ghost" @click="renameTarget = null">Cancel</button>
-          <button class="cred-btn cred-btn--primary" @click="commitRename">Rename</button>
+          <button class="cred-btn cred-btn--ghost" @click="renameTarget = null">{{ t('common.cancel') }}</button>
+          <button class="cred-btn cred-btn--primary" @click="commitRename">{{ t('common.rename') }}</button>
         </div>
       </div>
     </div>
@@ -156,9 +156,9 @@
     <!-- New folder dialog -->
     <InputDialog
       v-if="folderDialog"
-      :title="`New folder in ${activePanel === 'remote' ? 'remote' : 'local'} panel`"
-      placeholder="Folder name"
-      okLabel="Create"
+      :title="t('transfer.newFolderIn', activePanel === 'remote' ? 2 : 1)"
+      :placeholder="t('transfer.folderName')"
+      :okLabel="t('common.create')"
       @submit="commitMkdir"
       @cancel="folderDialog = false"
     />
@@ -168,6 +168,8 @@
 <script setup lang="ts">
 import { isEditableTarget } from '@/utils/dom'
 import { confirmDialog, notify } from '@/utils/dialogs'
+import { backendError } from '@/utils/backendError'
+import { useI18n } from 'vue-i18n'
 import { joinPath } from '@/utils/path'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
@@ -185,6 +187,7 @@ import { useSessionsStore } from '@/stores/sessions'
 
 const props = defineProps<{ tab: Tab }>()
 const tabs     = useTabsStore()
+const { t } = useI18n()
 const sessions = useSessionsStore()
 
 const hasTauri = '__TAURI_INTERNALS__' in window
@@ -343,7 +346,7 @@ async function connect() {
     cleanupListeners()
     tabs.setStatus(props.tab.id, 'error')
     sessions.setSessionStatus(props.tab.sessionId, 'error')
-    errorMsg.value = typeof err === 'string' ? err : (err as Error).message ?? 'Connection failed'
+    errorMsg.value = backendError(err) || t('terminal.connectionFailed')
   }
 }
 
@@ -375,7 +378,7 @@ async function navigateLocal(path: string) {
   const error = await refreshLocal()
   if (error) {
     localPath.value = previous
-    notify(`Can't open ${path}: ${error}`)
+    notify(t('transfer.cantOpen', { path, error }))
   }
 }
 
@@ -385,7 +388,7 @@ async function navigateRemote(path: string) {
   const error = await refreshRemote()
   if (error) {
     remotePath.value = previous
-    notify(`Can't open ${path}: ${error}`)
+    notify(t('transfer.cantOpen', { path, error }))
   }
 }
 
@@ -400,7 +403,7 @@ async function refreshLocal(): Promise<string | null> {
     }
   } catch (e) {
     console.error('local_list_dir failed:', e)
-    return String(e)
+    return backendError(e)
   } finally {
     localLoading.value = false
   }
@@ -421,7 +424,7 @@ async function refreshRemote(): Promise<string | null> {
     }
   } catch (e) {
     console.error('ftp_list_dir failed:', e)
-    return String(e)
+    return backendError(e)
   } finally {
     remoteLoading.value = false
   }
@@ -443,7 +446,7 @@ async function uploadSelected() {
     }))
     if (result === 'done') localPanelRef.value?.clearSelection()
   } catch (e) {
-    notify(`Upload failed: ${e}`)
+    notify(t('transfer.uploadFailed', { error: backendError(e) }))
   } finally {
     busy.value = false
     transfer.value = null
@@ -466,7 +469,7 @@ async function downloadSelected() {
     }))
     if (result === 'done') remotePanelRef.value?.clearSelection()
   } catch (e) {
-    notify(`Download failed: ${e}`)
+    notify(t('transfer.downloadFailed', { error: backendError(e) }))
   } finally {
     busy.value = false
     transfer.value = null
@@ -483,8 +486,8 @@ async function deleteSelected() {
   if (!selected.length) return
 
   const names = selected.map(e => e.name).join(', ')
-  const dirNote = selected.some(e => e.isDir) ? '\n\nFolders are deleted with all their contents.' : ''
-  if (!(await confirmDialog(`Delete ${selected.length} item(s)?\n${names}${dirNote}`, { okLabel: 'Delete' }))) return
+  const dirNote = selected.some(e => e.isDir) ? `\n\n${t('transfer.foldersRecursive')}` : ''
+  if (!(await confirmDialog(`${t('transfer.confirmDelete', selected.length)}\n${names}${dirNote}`, { okLabel: t('common.delete') }))) return
 
   busy.value = true
   try {
@@ -506,7 +509,7 @@ async function deleteSelected() {
       await refreshLocal()
     }
   } catch (e) {
-    notify(`Delete failed: ${e}`)
+    notify(t('transfer.deleteFailed', { error: backendError(e) }))
   } finally {
     busy.value = false
   }
@@ -517,7 +520,7 @@ function renameSelected() {
   const panel    = activePanel.value
   const panelRef = panel === 'local' ? localPanelRef.value : remotePanelRef.value
   const selected = panelRef?.getSelected() ?? []
-  if (selected.length !== 1) { notify('Select exactly one item to rename.', 'info'); return }
+  if (selected.length !== 1) { notify(t('transfer.selectOne'), 'info'); return }
   renameTarget.value = selected[0]
   renameName.value   = selected[0].name
   nextTick(() => { renameInputEl.value?.focus(); renameInputEl.value?.select() })
@@ -543,7 +546,7 @@ async function commitRename() {
       await refreshLocal()
     }
   } catch (e) {
-    notify(`Rename failed: ${e}`)
+    notify(t('transfer.renameFailed', { error: backendError(e) }))
   } finally {
     busy.value = false
   }
@@ -569,7 +572,7 @@ async function commitMkdir(name: string) {
       await refreshLocal()
     }
   } catch (e) {
-    notify(`Cannot create folder: ${e}`)
+    notify(t('transfer.mkdirFailed', { error: backendError(e) }))
   }
 }
 

@@ -17,35 +17,35 @@
         </span>
       </div>
       <div class="term-toolbar__right">
-        <button class="term-btn" title="Copy selection (Ctrl+C)" @click="copySelection">
+        <button class="term-btn" :title="t('terminal.copy')" @click="copySelection">
           <CopyIcon :size="13" />
         </button>
-        <button class="term-btn" title="Paste (Ctrl+V)" @click="paste">
+        <button class="term-btn" :title="t('terminal.paste')" @click="paste">
           <ClipboardIcon :size="13" />
         </button>
-        <button class="term-btn" :class="{ 'term-btn--active': searchOpen }" title="Find (Ctrl+Shift+F)" @click="toggleSearch">
+        <button class="term-btn" :class="{ 'term-btn--active': searchOpen }" :title="t('terminal.find')" @click="toggleSearch">
           <SearchIcon :size="13" />
         </button>
-        <button class="term-btn" title="Clear terminal" @click="clearTerminal">
+        <button class="term-btn" :title="t('terminal.clear')" @click="clearTerminal">
           <EraserIcon :size="13" />
         </button>
         <div class="term-toolbar__sep" />
-        <button class="term-btn" title="Decrease font size" @click="changeFontSize(-1)">
+        <button class="term-btn" :title="t('terminal.fontSmaller')" @click="changeFontSize(-1)">
           <MinusSquareIcon :size="13" />
         </button>
         <span class="term-toolbar__fontsize">{{ fontSize }}px</span>
-        <button class="term-btn" title="Increase font size" @click="changeFontSize(1)">
+        <button class="term-btn" :title="t('terminal.fontBigger')" @click="changeFontSize(1)">
           <PlusSquareIcon :size="13" />
         </button>
         <div class="term-toolbar__sep" />
         <button
           class="term-btn term-btn--danger"
-          title="Disconnect"
+          :title="t('common.disconnect')"
           @click="disconnect"
         >
           <UnplugIcon :size="13" />
         </button>
-        <button class="term-btn" title="Reconnect" @click="reconnect()" v-if="tab.status === 'error'">
+        <button class="term-btn" :title="t('common.reconnect')" @click="reconnect()" v-if="tab.status === 'error'">
           <RefreshCwIcon :size="13" />
         </button>
       </div>
@@ -60,7 +60,7 @@
           ref="searchInput"
           v-model="searchQuery"
           class="term-search__input"
-          placeholder="Find"
+          :placeholder="t('terminal.findPlaceholder')"
           spellcheck="false"
           @input="findNext(true)"
           @keydown.enter.exact.prevent="findNext()"
@@ -68,17 +68,17 @@
           @keydown.escape.prevent="closeSearch"
         />
         <span class="term-search__count" :class="{ 'term-search__count--none': searchQuery && !searchResults.total }">
-          {{ searchQuery ? (searchResults.total ? `${searchResults.index + 1}/${searchResults.total}` : 'No results') : '' }}
+          {{ searchQuery ? (searchResults.total ? `${searchResults.index + 1}/${searchResults.total}` : t('terminal.noResults')) : '' }}
         </span>
         <button
           class="term-search__btn"
           :class="{ 'term-search__btn--on': searchCase }"
-          title="Match case"
+          :title="t('terminal.matchCase')"
           @click="searchCase = !searchCase; findNext(true)"
         >Aa</button>
-        <button class="term-search__btn" title="Previous (Shift+Enter)" @click="findPrevious"><ChevronUpIcon :size="13" /></button>
-        <button class="term-search__btn" title="Next (Enter)" @click="findNext()"><ChevronDownIcon :size="13" /></button>
-        <button class="term-search__btn" title="Close (Esc)" @click="closeSearch"><XIcon :size="13" /></button>
+        <button class="term-search__btn" :title="t('terminal.findPrev')" @click="findPrevious"><ChevronUpIcon :size="13" /></button>
+        <button class="term-search__btn" :title="t('terminal.findNext')" @click="findNext()"><ChevronDownIcon :size="13" /></button>
+        <button class="term-search__btn" :title="t('settings.closeEsc')" @click="closeSearch"><XIcon :size="13" /></button>
       </div>
 
       <!-- xterm.js container — always mounted so the Terminal instance persists -->
@@ -92,7 +92,9 @@
       <div v-if="tab.status === 'connecting' && !kbdPrompts.length" class="term-overlay term-connecting">
         <div class="term-connecting__spinner" />
         <div class="term-connecting__text">
-          <p class="term-connecting__title">{{ isSerial ? 'Opening' : 'Connecting to' }} <strong>{{ tab.host }}</strong></p>
+          <i18n-t :keypath="isSerial ? 'terminal.opening' : 'terminal.connectingTo'" tag="p" class="term-connecting__title" scope="global">
+            <template #host><strong>{{ tab.host }}</strong></template>
+          </i18n-t>
           <p class="term-connecting__sub">{{ connectingDetails }}</p>
         </div>
       </div>
@@ -102,11 +104,11 @@
         <div class="cred-box">
           <div class="cred-box__header">
             <KeyIcon :size="15" />
-            <span>Authentication — {{ tab.host }}</span>
+            <span>{{ t('terminal.authTitle', { host: tab.host }) }}</span>
           </div>
           <div class="cred-box__body">
             <div v-for="(p, i) in kbdPrompts" :key="i" class="cred-field">
-              <label class="cred-label">{{ p.prompt.replace(/:?\s*$/, '') }}</label>
+              <label class="cred-label">{{ backendError(p.prompt).replace(/:?\s*$/, '') }}</label>
               <input
                 :ref="el => { if (el && i === 0) (el as HTMLInputElement).focus() }"
                 class="cred-input"
@@ -117,9 +119,9 @@
             </div>
           </div>
           <div class="cred-box__footer">
-            <button class="cred-btn cred-btn--ghost" @click="disconnect">Cancel</button>
+            <button class="cred-btn cred-btn--ghost" @click="disconnect">{{ t('common.cancel') }}</button>
             <button class="cred-btn cred-btn--primary" @click="submitKbd">
-              <LogInIcon :size="13" /> Authenticate
+              <LogInIcon :size="13" /> {{ t('terminal.authenticate') }}
             </button>
           </div>
         </div>
@@ -128,21 +130,20 @@
       <!-- Error overlay -->
       <div v-if="tab.status === 'error'" class="term-overlay term-error">
         <AlertCircleIcon :size="32" />
-        <p class="term-error__msg">{{ errorMsg || 'Connection failed' }}</p>
+        <p class="term-error__msg">{{ errorMsg || t('terminal.connectionFailed') }}</p>
         <template v-if="autoReconnect.secondsLeft !== null">
           <p class="term-error__sub">
-            Reconnecting in {{ autoReconnect.secondsLeft }}s
-            · attempt {{ autoReconnect.attempt }} of {{ settings.reconnectAttempts }}
+            {{ t('terminal.reconnectingIn', { n: autoReconnect.secondsLeft, attempt: autoReconnect.attempt, max: settings.reconnectAttempts }) }}
           </p>
           <div class="term-error__actions">
             <button class="term-error__retry" @click="reconnect()">
-              <RefreshCwIcon :size="13" /> Reconnect now
+              <RefreshCwIcon :size="13" /> {{ t('terminal.reconnectNow') }}
             </button>
-            <button class="term-error__cancel" @click="stopAutoReconnect">Cancel</button>
+            <button class="term-error__cancel" @click="stopAutoReconnect">{{ t('common.cancel') }}</button>
           </div>
         </template>
         <button v-else class="term-error__retry" @click="reconnect()">
-          <RefreshCwIcon :size="13" /> {{ isSerial ? 'Reopen' : 'Reconnect' }}
+          <RefreshCwIcon :size="13" /> {{ isSerial ? t('terminal.reopen') : t('common.reconnect') }}
         </button>
       </div>
 
@@ -188,11 +189,14 @@ import { buildSshConfig } from '@/utils/sshConfig'
 import { OutputHighlighter } from '@/utils/termHighlight'
 import { registerTerminal } from '@/composables/terminalRegistry'
 import { localEchoFor } from '@/utils/localEcho'
+import { backendError } from '@/utils/backendError'
+import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{ tab: Tab }>()
 const tabs     = useTabsStore()
 const sessions = useSessionsStore()
 const { settings } = useSettingsStore()
+const { t } = useI18n()
 
 const termEl    = ref<HTMLElement>()
 const contentEl = ref<HTMLElement>()
@@ -208,19 +212,20 @@ const transport = isSsh
   : { input: 'term_send_input', resize: 'term_resize', disconnect: 'term_disconnect', data: 'term_data_', closed: 'term_closed_' }
 
 const hostLabel = computed(() => {
-  const t = props.tab
-  if (isSerial) return `${t.host} · ${t.port} baud`
-  return `${t.username && isSsh ? t.username + '@' : ''}${t.host}${t.type === 'telnet' ? ':' + t.port : ''}`
+  const tb = props.tab
+  if (isSerial) return `${tb.host} · ${t('terminal.baud', { n: tb.port })}`
+  return `${tb.username && isSsh ? tb.username + '@' : ''}${tb.host}${tb.type === 'telnet' ? ':' + tb.port : ''}`
 })
 
 const connectingDetails = computed(() => {
-  const t = props.tab
+  const tb = props.tab
   if (isSerial) {
-    const o = t.serialOptions ?? {}
+    const o = tb.serialOptions ?? {}
     const parity = (o.parity ?? 'none')[0].toUpperCase()
-    return `${t.port} baud · ${o.dataBits ?? 8}${parity}${o.stopBits ?? 1}`
+    return `${t('terminal.baud', { n: tb.port })} · ${o.dataBits ?? 8}${parity}${o.stopBits ?? 1}`
   }
-  return `${t.username && isSsh ? `as ${t.username} · ` : ''}port ${t.port}`
+  const port = t('terminal.portN', { n: tb.port })
+  return tb.username && isSsh ? `${t('terminal.asUser', { user: tb.username })} · ${port}` : port
 })
 
 // Port forwards reported by ssh_connect
@@ -228,7 +233,7 @@ interface ForwardStatus { label: string; ok: boolean; error?: string | null }
 const forwards = ref<ForwardStatus[]>([])
 const failedForwards = computed(() => forwards.value.filter(f => !f.ok).length)
 const forwardsTitle = computed(() =>
-  forwards.value.map(f => `${f.ok ? '✓' : '✗'} ${f.label}${f.error ? ` — ${f.error}` : ''}`).join('\n'))
+  forwards.value.map(f => `${f.ok ? '✓' : '✗'} ${f.label}${f.error ? ` — ${backendError(f.error)}` : ''}`).join('\n'))
 
 // Keyboard-interactive state
 const kbdPrompts = ref<{ prompt: string; echo: boolean }[]>([])
@@ -432,12 +437,12 @@ async function connect() {
     sessions.setSessionStatus(props.tab.sessionId, 'error')
     const { lost, message } = e.payload
     if (lost) {
-      const what = isSerial ? 'Serial port disconnected' : 'Connection lost'
-      errorMsg.value = message && message !== 'Connection lost' ? `${what}: ${message}` : what
+      const what = isSerial ? t('terminal.serialDisconnected') : t('terminal.connectionLost')
+      errorMsg.value = message && message !== 'Connection lost' ? `${what}: ${backendError(message)}` : what
       scheduleReconnect()
     } else {
       // The remote side ended the session on purpose (logout, exit) — don't fight it
-      errorMsg.value = message || (isSerial ? 'Serial port closed' : 'Remote host closed the connection')
+      errorMsg.value = message ? backendError(message) : (isSerial ? t('terminal.serialClosed') : t('terminal.remoteClosed'))
     }
   })
   if (props.tab.type === 'telnet') {
@@ -472,7 +477,7 @@ async function connect() {
     kbdPrompts.value = []
     tabs.setStatus(props.tab.id, 'error')
     sessions.setSessionStatus(props.tab.sessionId, 'error')
-    errorMsg.value = typeof err === 'string' ? err : (err as Error).message ?? 'Connection failed'
+    errorMsg.value = backendError(err) || t('terminal.connectionFailed')
     // Keep retrying only while recovering from a dropped connection
     if (autoReconnect.value.attempt > 0) scheduleReconnect()
   }
@@ -485,7 +490,7 @@ async function reconnect(auto = false) {
   autoReconnect.value.secondsLeft = null
   cleanupListeners()
   // Keep the old output, mark where the new session starts
-  term?.write('\r\n\x1b[2m── reconnecting ──\x1b[0m\r\n')
+  term?.write(`\r\n\x1b[2m── ${t('terminal.reconnectingMark')} ──\x1b[0m\r\n`)
   await connect()
 }
 

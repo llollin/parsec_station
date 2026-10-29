@@ -3,7 +3,7 @@
     <!-- No browsable connection -->
     <div v-if="!source" class="rbrowser__placeholder">
       <FolderOpenIcon :size="32" />
-      <p>Activate an SSH, SFTP<br />or FTP session<br />to browse remote files</p>
+      <i18n-t keypath="transfer.noSource" tag="p" scope="global"><template #br><br /></template></i18n-t>
     </div>
 
     <template v-else>
@@ -16,19 +16,19 @@
 
       <!-- Connecting / error overlay for sidebar SSH sftp session -->
       <div v-if="connState === 'connecting'" class="rbrowser__state">
-        <div class="rbrowser__spinner" /> Connecting…
+        <div class="rbrowser__spinner" /> {{ t('transfer.connecting') }}
       </div>
       <div v-else-if="connState === 'error'" class="rbrowser__state rbrowser__state--err">
         <AlertCircleIcon :size="20" />
-        <span>{{ connError || 'Connection failed' }}</span>
-        <button class="rbrowser__retry" @click="reload(true)">Retry</button>
+        <span>{{ connError || t('terminal.connectionFailed') }}</span>
+        <button class="rbrowser__retry" @click="reload(true)">{{ t('common.retry') }}</button>
       </div>
 
       <!-- File panel -->
       <template v-else>
         <FilePanel
           ref="panelRef"
-          :label="source.proto === 'ftp' ? 'Remote (FTP)' : 'Remote'"
+          :label="source.proto === 'ftp' ? t('transfer.remoteFtp') : t('transfer.remote')"
           :path="path"
           :entries="entries"
           :loading="loading"
@@ -41,17 +41,17 @@
 
         <!-- Action bar -->
         <div class="rbrowser__actions">
-          <button class="rbrowser__abtn" title="Download selected" :disabled="busy" @click="downloadSelected">
+          <button class="rbrowser__abtn" :title="t('transfer.downloadSelectedShort')" :disabled="busy" @click="downloadSelected">
             <DownloadIcon :size="13" />
           </button>
-          <button class="rbrowser__abtn" title="Upload files" :disabled="busy" @click="uploadFiles">
+          <button class="rbrowser__abtn" :title="t('transfer.uploadFiles')" :disabled="busy" @click="uploadFiles">
             <UploadIcon :size="13" />
           </button>
           <div class="rbrowser__sep" />
-          <button class="rbrowser__abtn" title="Rename" :disabled="busy" @click="renameSelected">
+          <button class="rbrowser__abtn" :title="t('common.rename')" :disabled="busy" @click="renameSelected">
             <PencilIcon :size="13" />
           </button>
-          <button class="rbrowser__abtn rbrowser__abtn--danger" title="Delete" :disabled="busy" @click="deleteSelected">
+          <button class="rbrowser__abtn rbrowser__abtn--danger" :title="t('common.delete')" :disabled="busy" @click="deleteSelected">
             <Trash2Icon :size="13" />
           </button>
         </div>
@@ -71,9 +71,9 @@
     <!-- New folder dialog -->
     <InputDialog
       v-if="mkdirOpen"
-      title="New remote folder"
-      placeholder="Folder name"
-      okLabel="Create"
+      :title="t('transfer.newRemoteFolder')"
+      :placeholder="t('transfer.folderName')"
+      :okLabel="t('common.create')"
       @submit="commitMkdir"
       @cancel="mkdirOpen = false"
     />
@@ -81,10 +81,10 @@
     <!-- Rename dialog -->
     <InputDialog
       v-if="renameTarget"
-      title="Rename"
+      :title="t('common.rename')"
       :initial="renameTarget.name"
       :selectAll="true"
-      okLabel="Rename"
+      :okLabel="t('common.rename')"
       @submit="commitRename"
       @cancel="renameTarget = null"
     />
@@ -92,9 +92,9 @@
     <!-- Keyboard-interactive auth prompt (sidebar SSH session) -->
     <InputDialog
       v-if="kbdPrompt"
-      :title="`Authentication — ${kbdPrompt}`"
-      placeholder="Response"
-      okLabel="Authenticate"
+      :title="t('terminal.authTitle', { host: kbdPrompt })"
+      :placeholder="t('transfer.response')"
+      :okLabel="t('terminal.authenticate')"
       @submit="submitKbd"
       @cancel="cancelKbd"
     />
@@ -104,6 +104,8 @@
 <script setup lang="ts">
 import { confirmDialog, notify } from '@/utils/dialogs'
 import { buildSshConfig } from '@/utils/sshConfig'
+import { backendError } from '@/utils/backendError'
+import { useI18n } from 'vue-i18n'
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
@@ -118,6 +120,7 @@ import { useTabsStore } from '@/stores/tabs'
 import type { Tab } from '@/types'
 
 const tabs = useTabsStore()
+const { t } = useI18n()
 const hasTauri = '__TAURI_INTERNALS__' in window
 
 type Proto = 'sftp' | 'ftp'
@@ -125,12 +128,12 @@ interface Source { tab: Tab; proto: Proto; sessionId: string; isSidebar: boolean
 
 // Active connection the sidebar can browse. SSH → dedicated sidebar SFTP session.
 const source = computed<Source | null>(() => {
-  const t = tabs.activeTab
-  if (!t) return null
-  if (t.type === 'sftp') return { tab: t, proto: 'sftp', sessionId: t.id, isSidebar: false }
-  if (t.type === 'ftp')  return { tab: t, proto: 'ftp',  sessionId: t.id, isSidebar: false }
-  if (t.type === 'ssh' && t.status === 'connected')
-    return { tab: t, proto: 'sftp', sessionId: `sb_${t.id}`, isSidebar: true }
+  const tb = tabs.activeTab
+  if (!tb) return null
+  if (tb.type === 'sftp') return { tab: tb, proto: 'sftp', sessionId: tb.id, isSidebar: false }
+  if (tb.type === 'ftp')  return { tab: tb, proto: 'ftp',  sessionId: tb.id, isSidebar: false }
+  if (tb.type === 'ssh' && tb.status === 'connected')
+    return { tab: tb, proto: 'sftp', sessionId: `sb_${tb.id}`, isSidebar: true }
   return null
 })
 
@@ -186,7 +189,7 @@ async function ensureSidebarSession(s: Source): Promise<boolean> {
 
   unlistenKbd = await listen<{ prompts: { prompt: string; echo: boolean }[] }>(
     `ssh_keyboard_${s.sessionId}`,
-    (e) => { kbdPrompt.value = e.payload.prompts[0]?.prompt?.replace(/:?\s*$/, '') || 'Password' },
+    (e) => { kbdPrompt.value = backendError(e.payload.prompts[0]?.prompt ?? '').replace(/:?\s*$/, '') || t('common.password') },
   )
   unlistenProgress = await listen<{ name: string; transferred: number; total: number; direction: 'upload' | 'download' }>(
     `sftp_progress_${s.sessionId}`,
@@ -203,7 +206,7 @@ async function ensureSidebarSession(s: Source): Promise<boolean> {
     return true
   } catch (err) {
     connState.value = 'error'
-    connError.value = typeof err === 'string' ? err : (err as Error).message ?? 'Connection failed'
+    connError.value = backendError(err) || t('terminal.connectionFailed')
     return false
   }
 }
@@ -290,7 +293,7 @@ async function downloadSelected() {
     }
     panelRef.value?.clearSelection()
   } catch (e) {
-    notify(`Download failed: ${e}`)
+    notify(t('transfer.downloadFailed', { error: backendError(e) }))
   } finally {
     busy.value = false
     transfer.value = null
@@ -313,7 +316,7 @@ async function uploadFiles() {
     }
     await list()
   } catch (e) {
-    notify(`Upload failed: ${e}`)
+    notify(t('transfer.uploadFailed', { error: backendError(e) }))
   } finally {
     busy.value = false
     transfer.value = null
@@ -325,8 +328,8 @@ async function deleteSelected() {
   if (!s || busy.value) return
   const sel = panelRef.value?.getSelected().filter(e => e.name !== '..') ?? []
   if (!sel.length) return
-  const dirNote = sel.some(e => e.isDir) ? '\n\nFolders are deleted with all their contents.' : ''
-  if (!(await confirmDialog(`Delete ${sel.length} item(s)?\n${sel.map(e => e.name).join(', ')}${dirNote}`, { okLabel: 'Delete' }))) return
+  const dirNote = sel.some(e => e.isDir) ? `\n\n${t('transfer.foldersRecursive')}` : ''
+  if (!(await confirmDialog(`${t('transfer.confirmDelete', sel.length)}\n${sel.map(e => e.name).join(', ')}${dirNote}`, { okLabel: t('common.delete') }))) return
   busy.value = true
   try {
     const cmd = s.proto === 'sftp' ? 'sftp_delete' : 'ftp_delete'
@@ -336,7 +339,7 @@ async function deleteSelected() {
     panelRef.value?.clearSelection()
     await list()
   } catch (e) {
-    notify(`Delete failed: ${e}`)
+    notify(t('transfer.deleteFailed', { error: backendError(e) }))
   } finally {
     busy.value = false
   }
@@ -361,7 +364,7 @@ async function commitRename(newName: string) {
     await invoke(cmd, { tabId: s.sessionId, fromPath: target.path, toPath: newPath })
     await list()
   } catch (e) {
-    notify(`Rename failed: ${e}`)
+    notify(t('transfer.renameFailed', { error: backendError(e) }))
   } finally {
     busy.value = false
   }
@@ -378,7 +381,7 @@ async function commitMkdir(name: string) {
     await invoke(cmd, { tabId: s.sessionId, path: joinRemote(path.value, name) })
     await list()
   } catch (e) {
-    notify(`Cannot create folder: ${e}`)
+    notify(t('transfer.mkdirFailed', { error: backendError(e) }))
   }
 }
 

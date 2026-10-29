@@ -1,6 +1,7 @@
 import type { Session, SessionGroup, SessionType } from '@/types'
 import { SESSION_DEFAULTS } from '@/types'
 import type { Macro } from '@/utils/macros'
+import { t } from '@/i18n'
 
 /** Parsec's own export format. Secrets are never written to it. */
 export const EXPORT_FORMAT = 'parsec-sessions'
@@ -91,7 +92,7 @@ function normalizeGroup(raw: any, skipped: string[], ids: IdMap): SessionGroup {
   const sessions: Session[] = []
   for (const s of Array.isArray(raw?.sessions) ? raw.sessions : []) {
     if (!s || typeof s.host !== 'string' || !SESSION_TYPES.includes(s.type)) {
-      skipped.push(`"${s?.name ?? '?'}": unknown type or no host`)
+      skipped.push(t('io.skipUnknown', { name: s?.name ?? '?' }))
       continue
     }
     const session = sanitizeSession({ ...s, id: newId('s'), status: 'idle' })
@@ -102,7 +103,7 @@ function normalizeGroup(raw: any, skipped: string[], ids: IdMap): SessionGroup {
   }
   return {
     id: raw?.id === 'favorites' ? 'favorites' : newId('g'),
-    name: String(raw?.name || 'Imported'),
+    name: String(raw?.name || t('io.importedFolder')),
     expanded: raw?.expanded !== false,
     sessions,
     children: (Array.isArray(raw?.children) ? raw.children : []).map((c: any) => normalizeGroup(c, skipped, ids)),
@@ -120,7 +121,7 @@ function parseParsecJson(text: string): ImportResult {
   const data = JSON.parse(text)
   // Our export format, or a raw sessions.json (a bare array of groups)
   const groups = Array.isArray(data) ? data : data?.format === EXPORT_FORMAT ? data.groups : null
-  if (!Array.isArray(groups)) throw new Error('Not a Parsec sessions file')
+  if (!Array.isArray(groups)) throw new Error(t('io.notParsec'))
   const skipped: string[] = []
   const ids: IdMap = new Map()
   const result = groups.map(g => normalizeGroup(g, skipped, ids))
@@ -128,7 +129,7 @@ function parseParsecJson(text: string): ImportResult {
   forEachSession(result, s => {
     if (!s.jumpSessionId) return
     const mapped = ids.get(s.jumpSessionId)
-    if (!mapped) skipped.push(`"${s.name}": its jump host isn't in the file — imported without it`)
+    if (!mapped) skipped.push(t('io.skipJump', { name: s.name }))
     s.jumpSessionId = mapped
   })
   const macros = Array.isArray(data) ? [] : normalizeMacros(data?.macros)
@@ -153,7 +154,7 @@ const MOBA_UNSUPPORTED: Record<string, string> = {
 
 function parseMoba(text: string): ImportResult {
   const root: SessionGroup = {
-    id: newId('g'), name: 'Imported from MobaXterm', expanded: true, sessions: [], children: [],
+    id: newId('g'), name: t('io.mobaFolder'), expanded: true, sessions: [], children: [],
   }
   const skipped: string[] = []
 
@@ -191,11 +192,11 @@ function parseMoba(text: string): ImportResult {
     const kind = fields[0]
     const type = MOBA_TYPES[kind]
     if (!type) {
-      skipped.push(`"${key}": ${MOBA_UNSUPPORTED[kind] ?? 'unknown'} sessions are not supported`)
+      skipped.push(t('io.skipUnsupported', { name: key, kind: MOBA_UNSUPPORTED[kind] ?? t('io.unknownKind') }))
       continue
     }
     const host = fields[1]?.trim()
-    if (!host) { skipped.push(`"${key}": no host`); continue }
+    if (!host) { skipped.push(t('io.skipNoHost', { name: key })); continue }
 
     current.sessions.push({
       id: newId('s'),
@@ -225,5 +226,5 @@ export function parseImport(text: string): ImportResult {
   // JSON object, or a JSON array of objects ("[Bookmarks]" also starts with "[")
   if (/^(\{|\[\s*[{\]])/.test(trimmed)) return parseParsecJson(trimmed)
   if (/^\[Bookmarks/im.test(text)) return parseMoba(text)
-  throw new Error('Unrecognized file: expected a Parsec export or a MobaXterm sessions file')
+  throw new Error(t('io.unrecognized'))
 }

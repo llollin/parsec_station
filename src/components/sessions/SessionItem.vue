@@ -19,17 +19,17 @@
     </span>
 
     <div class="session-item__actions">
-      <button class="session-item__action-btn" title="Connect" @click.stop="tabs.open(session)">
+      <button class="session-item__action-btn" :title="t('common.connect')" @click.stop="tabs.open(session)">
         <PlayIcon :size="12" />
       </button>
       <button
         class="session-item__action-btn"
-        :title="session.isFavorite ? 'Remove from favorites' : 'Add to favorites'"
+        :title="session.isFavorite ? t('sessionItem.removeFavorite') : t('sessionItem.addFavorite')"
         @click.stop="sessionsStore.toggleFavorite(session.id)"
       >
         <StarIcon :size="12" :fill="session.isFavorite ? 'currentColor' : 'none'" :class="{ 'star--active': session.isFavorite }" />
       </button>
-      <button class="session-item__action-btn" title="More actions" @click.stop="openMenuFromButton($event)">
+      <button class="session-item__action-btn" :title="t('sessionItem.moreActions')" @click.stop="openMenuFromButton($event)">
         <MoreHorizontalIcon :size="12" />
       </button>
     </div>
@@ -47,19 +47,19 @@
     >
       <button class="ctx-item" @click="onConnect">
         <PlayIcon :size="13" class="ctx-item__icon ctx-item__icon--green" />
-        Connect
+        {{ t('common.connect') }}
       </button>
 
       <div class="ctx-divider" />
 
       <button class="ctx-item" @click="onEdit">
         <PencilIcon :size="13" class="ctx-item__icon" />
-        Edit
+        {{ t('common.edit') }}
       </button>
 
       <button class="ctx-item" @click="onDuplicate">
         <CopyIcon :size="13" class="ctx-item__icon" />
-        Duplicate
+        {{ t('sessionItem.duplicate') }}
       </button>
 
       <button class="ctx-item" @click="onToggleFavorite">
@@ -69,7 +69,7 @@
           :class="{ 'ctx-item__icon--yellow': session.isFavorite }"
           :fill="session.isFavorite ? 'currentColor' : 'none'"
         />
-        {{ session.isFavorite ? 'Remove from Favorites' : 'Add to Favorites' }}
+        {{ session.isFavorite ? t('sessionItem.removeFavorite') : t('sessionItem.addFavorite') }}
       </button>
 
       <div class="ctx-divider" />
@@ -77,15 +77,15 @@
       <template v-if="!confirmingDelete">
         <button class="ctx-item ctx-item--danger" @click="confirmingDelete = true">
           <Trash2Icon :size="13" class="ctx-item__icon" />
-          Delete
+          {{ t('common.delete') }}
         </button>
       </template>
       <template v-else>
         <div class="ctx-confirm">
-          <span class="ctx-confirm__label">Delete "{{ session.name }}"?</span>
+          <span class="ctx-confirm__label">{{ t('sessionItem.confirmDelete', { name: session.name }) }}</span>
           <div class="ctx-confirm__actions">
-            <button class="ctx-confirm__btn ctx-confirm__btn--cancel" @click="confirmingDelete = false">No</button>
-            <button class="ctx-confirm__btn ctx-confirm__btn--ok" @click="onDelete">Yes, delete</button>
+            <button class="ctx-confirm__btn ctx-confirm__btn--cancel" @click="confirmingDelete = false">{{ t('sessionItem.no') }}</button>
+            <button class="ctx-confirm__btn ctx-confirm__btn--ok" @click="onDelete">{{ t('sessionItem.yesDelete') }}</button>
           </div>
         </div>
       </template>
@@ -101,12 +101,14 @@ import { SESSION_LABELS } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
 import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
+import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{ session: Session }>()
 
 const tabs = useTabsStore()
 const sessionsStore = useSessionsStore()
 const ui = useUiStore()
+const { t } = useI18n()
 
 const showMenu = ref(false)
 const confirmingDelete = ref(false)

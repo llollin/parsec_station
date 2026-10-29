@@ -12,10 +12,10 @@
         <span class="sftp-toolbar__host mono">{{ tab.username ? tab.username + '@' : '' }}{{ tab.host }}:{{ tab.port }}</span>
       </div>
       <div class="sftp-toolbar__right">
-        <button class="sftp-tbtn" title="Disconnect" @click="disconnect">
+        <button class="sftp-tbtn" :title="t('common.disconnect')" @click="disconnect">
           <UnplugIcon :size="13" />
         </button>
-        <button class="sftp-tbtn" title="Reconnect" @click="reconnect" v-if="tab.status === 'error'">
+        <button class="sftp-tbtn" :title="t('common.reconnect')" @click="reconnect" v-if="tab.status === 'error'">
           <RefreshCwIcon :size="13" />
         </button>
       </div>
@@ -28,7 +28,7 @@
         <div class="sftp-panel-left" :style="{ width: leftWidth + 'px' }">
           <FilePanel
             ref="localPanelRef"
-            label="Local"
+            :label="t('transfer.local')"
             :path="localPath"
             :entries="localEntries"
             :loading="localLoading"
@@ -46,13 +46,13 @@
         <div
           class="sftp-splitter"
           @mousedown.prevent="startResize"
-          title="Drag to resize"
+          :title="t('transfer.dragResize')"
         />
 
         <div class="sftp-panel-right">
           <FilePanel
             ref="remotePanelRef"
-            label="Remote"
+            :label="t('transfer.remote')"
             :path="remotePath"
             :entries="remoteEntries"
             :loading="remoteLoading"
@@ -72,8 +72,10 @@
       <div v-if="tab.status === 'connecting' && !kbdPrompts.length" class="sftp-overlay sftp-connecting">
         <div class="sftp-spinner" />
         <div>
-          <p class="sftp-overlay__title">Connecting to <strong>{{ tab.host }}</strong></p>
-          <p class="sftp-overlay__sub">{{ tab.username ? `as ${tab.username}` : '' }} · SFTP port {{ tab.port }}</p>
+          <i18n-t keypath="transfer.connectingTo" tag="p" class="sftp-overlay__title" scope="global">
+            <template #host><strong>{{ tab.host }}</strong></template>
+          </i18n-t>
+          <p class="sftp-overlay__sub">{{ tab.username ? `${t('terminal.asUser', { user: tab.username })} · ` : '' }}{{ t('transfer.sftpPort', { n: tab.port }) }}</p>
         </div>
       </div>
 
@@ -82,11 +84,11 @@
         <div class="cred-box">
           <div class="cred-box__header">
             <KeyIcon :size="15" />
-            <span>Authentication — {{ tab.host }}</span>
+            <span>{{ t('terminal.authTitle', { host: tab.host }) }}</span>
           </div>
           <div class="cred-box__body">
             <div v-for="(p, i) in kbdPrompts" :key="i" class="cred-field">
-              <label class="cred-label">{{ p.prompt.replace(/:?\s*$/, '') }}</label>
+              <label class="cred-label">{{ backendError(p.prompt).replace(/:?\s*$/, '') }}</label>
               <input
                 :ref="el => { if (el && i === 0) (el as HTMLInputElement).focus() }"
                 class="cred-input"
@@ -97,9 +99,9 @@
             </div>
           </div>
           <div class="cred-box__footer">
-            <button class="cred-btn cred-btn--ghost" @click="disconnect">Cancel</button>
+            <button class="cred-btn cred-btn--ghost" @click="disconnect">{{ t('common.cancel') }}</button>
             <button class="cred-btn cred-btn--primary" @click="submitKbd">
-              <LogInIcon :size="13" /> Authenticate
+              <LogInIcon :size="13" /> {{ t('terminal.authenticate') }}
             </button>
           </div>
         </div>
@@ -108,30 +110,30 @@
       <!-- Error overlay -->
       <div v-if="tab.status === 'error'" class="sftp-overlay sftp-error">
         <AlertCircleIcon :size="32" />
-        <p class="sftp-overlay__msg">{{ errorMsg || 'Connection failed' }}</p>
+        <p class="sftp-overlay__msg">{{ errorMsg || t('terminal.connectionFailed') }}</p>
         <button class="sftp-error__retry" @click="reconnect">
-          <RefreshCwIcon :size="13" /> Retry
+          <RefreshCwIcon :size="13" /> {{ t('common.retry') }}
         </button>
       </div>
     </div>
 
     <!-- Action bar -->
     <div class="sftp-actions" v-if="tab.status === 'connected'">
-      <button class="sftp-action-btn sftp-action-btn--primary" @click="uploadSelected" :disabled="busy" title="Upload selected (F5)">
-        <UploadIcon :size="13" /> Upload ↑
+      <button class="sftp-action-btn sftp-action-btn--primary" @click="uploadSelected" :disabled="busy" :title="t('transfer.uploadSelected')">
+        <UploadIcon :size="13" /> {{ t('transfer.uploadBtn') }}
       </button>
-      <button class="sftp-action-btn sftp-action-btn--primary" @click="downloadSelected" :disabled="busy" title="Download selected (F5)">
-        <DownloadIcon :size="13" /> Download ↓
+      <button class="sftp-action-btn sftp-action-btn--primary" @click="downloadSelected" :disabled="busy" :title="t('transfer.downloadSelected')">
+        <DownloadIcon :size="13" /> {{ t('transfer.downloadBtn') }}
       </button>
       <div class="sftp-actions__sep" />
-      <button class="sftp-action-btn" @click="deleteSelected" :disabled="busy" title="Delete (Delete)">
-        <Trash2Icon :size="13" /> Delete
+      <button class="sftp-action-btn" @click="deleteSelected" :disabled="busy" :title="t('transfer.deleteKey')">
+        <Trash2Icon :size="13" /> {{ t('common.delete') }}
       </button>
-      <button class="sftp-action-btn" @click="renameSelected" :disabled="busy" title="Rename (F2)">
-        <PencilIcon :size="13" /> Rename
+      <button class="sftp-action-btn" @click="renameSelected" :disabled="busy" :title="t('transfer.renameKey')">
+        <PencilIcon :size="13" /> {{ t('common.rename') }}
       </button>
-      <button class="sftp-action-btn" @click="mkdirActive" :disabled="busy" title="New folder (F7)">
-        <FolderPlusIcon :size="13" /> New Folder
+      <button class="sftp-action-btn" @click="mkdirActive" :disabled="busy" :title="t('transfer.newFolderKey')">
+        <FolderPlusIcon :size="13" /> {{ t('transfer.newFolderBtn') }}
       </button>
     </div>
 
@@ -145,15 +147,15 @@
       </div>
       <span class="sftp-progress__pct">{{ transferPct }}%</span>
       <span v-if="transfer.count > 1" class="sftp-progress__count">{{ transfer.index }}/{{ transfer.count }}</span>
-      <button class="xfer-cancel" :disabled="cancelRequested" title="Cancel the transfer" @click="cancelTransfer">
-        {{ cancelRequested ? 'Cancelling…' : 'Cancel' }}
+      <button class="xfer-cancel" :disabled="cancelRequested" :title="t('transfer.cancelTransfer')" @click="cancelTransfer">
+        {{ cancelRequested ? t('common.cancelling') : t('common.cancel') }}
       </button>
     </div>
 
     <!-- Rename dialog -->
     <div class="sftp-overlay sftp-rename-overlay" v-if="renameTarget" @keydown.stop @click.self="renameTarget = null">
       <div class="rename-box">
-        <div class="rename-box__header">Rename</div>
+        <div class="rename-box__header">{{ t('common.rename') }}</div>
         <input
           class="rename-input"
           v-model="renameName"
@@ -163,8 +165,8 @@
           spellcheck="false"
         />
         <div class="rename-box__footer">
-          <button class="cred-btn cred-btn--ghost" @click="renameTarget = null">Cancel</button>
-          <button class="cred-btn cred-btn--primary" @click="commitRename">Rename</button>
+          <button class="cred-btn cred-btn--ghost" @click="renameTarget = null">{{ t('common.cancel') }}</button>
+          <button class="cred-btn cred-btn--primary" @click="commitRename">{{ t('common.rename') }}</button>
         </div>
       </div>
     </div>
@@ -172,9 +174,9 @@
     <!-- New folder dialog -->
     <InputDialog
       v-if="folderDialog"
-      :title="`New folder in ${activePanel === 'remote' ? 'remote' : 'local'} panel`"
-      placeholder="Folder name"
-      okLabel="Create"
+      :title="t('transfer.newFolderIn', activePanel === 'remote' ? 2 : 1)"
+      :placeholder="t('transfer.folderName')"
+      :okLabel="t('common.create')"
       @submit="commitMkdir"
       @cancel="folderDialog = false"
     />
@@ -184,6 +186,8 @@
 <script setup lang="ts">
 import { isEditableTarget } from '@/utils/dom'
 import { confirmDialog, notify } from '@/utils/dialogs'
+import { backendError } from '@/utils/backendError'
+import { useI18n } from 'vue-i18n'
 import { joinPath } from '@/utils/path'
 import { buildSshConfig } from '@/utils/sshConfig'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
@@ -202,6 +206,7 @@ import { useSessionsStore } from '@/stores/sessions'
 
 const props = defineProps<{ tab: Tab }>()
 const tabs     = useTabsStore()
+const { t } = useI18n()
 const sessions = useSessionsStore()
 
 const hasTauri = '__TAURI_INTERNALS__' in window
@@ -364,7 +369,7 @@ async function connect() {
     cleanupListeners()
     tabs.setStatus(props.tab.id, 'error')
     sessions.setSessionStatus(props.tab.sessionId, 'error')
-    errorMsg.value = typeof err === 'string' ? err : (err as Error).message ?? 'Connection failed'
+    errorMsg.value = backendError(err) || t('terminal.connectionFailed')
   }
 }
 
@@ -408,7 +413,7 @@ async function navigateLocal(path: string) {
   const error = await refreshLocal()
   if (error) {
     localPath.value = previous
-    notify(`Can't open ${path}: ${error}`)
+    notify(t('transfer.cantOpen', { path, error }))
   }
 }
 
@@ -418,7 +423,7 @@ async function navigateRemote(path: string) {
   const error = await refreshRemote()
   if (error) {
     remotePath.value = previous
-    notify(`Can't open ${path}: ${error}`)
+    notify(t('transfer.cantOpen', { path, error }))
   }
 }
 
@@ -433,7 +438,7 @@ async function refreshLocal(): Promise<string | null> {
     }
   } catch (e) {
     console.error('local_list_dir failed:', e)
-    return String(e)
+    return backendError(e)
   } finally {
     localLoading.value = false
   }
@@ -454,7 +459,7 @@ async function refreshRemote(): Promise<string | null> {
     }
   } catch (e) {
     console.error('sftp_list_dir failed:', e)
-    return String(e)
+    return backendError(e)
   } finally {
     remoteLoading.value = false
   }
@@ -476,7 +481,7 @@ async function uploadSelected() {
     }))
     if (result === 'done') localPanelRef.value?.clearSelection()
   } catch (e) {
-    notify(`Upload failed: ${e}`)
+    notify(t('transfer.uploadFailed', { error: backendError(e) }))
   } finally {
     busy.value = false
     transfer.value = null
@@ -499,7 +504,7 @@ async function downloadSelected() {
     }))
     if (result === 'done') remotePanelRef.value?.clearSelection()
   } catch (e) {
-    notify(`Download failed: ${e}`)
+    notify(t('transfer.downloadFailed', { error: backendError(e) }))
   } finally {
     busy.value = false
     transfer.value = null
@@ -516,8 +521,8 @@ async function deleteSelected() {
   if (!selected.length) return
 
   const names = selected.map(e => e.name).join(', ')
-  const dirNote = selected.some(e => e.isDir) ? '\n\nFolders are deleted with all their contents.' : ''
-  if (!(await confirmDialog(`Delete ${selected.length} item(s)?\n${names}${dirNote}`, { okLabel: 'Delete' }))) return
+  const dirNote = selected.some(e => e.isDir) ? `\n\n${t('transfer.foldersRecursive')}` : ''
+  if (!(await confirmDialog(`${t('transfer.confirmDelete', selected.length)}\n${names}${dirNote}`, { okLabel: t('common.delete') }))) return
 
   busy.value = true
   try {
@@ -539,7 +544,7 @@ async function deleteSelected() {
       await refreshLocal()
     }
   } catch (e) {
-    notify(`Delete failed: ${e}`)
+    notify(t('transfer.deleteFailed', { error: backendError(e) }))
   } finally {
     busy.value = false
   }
@@ -551,7 +556,7 @@ function renameSelected() {
   const panelRef = panel === 'local' ? localPanelRef.value : remotePanelRef.value
   const selected = panelRef?.getSelected() ?? []
   if (selected.length !== 1) {
-    notify('Select exactly one item to rename.', 'info')
+    notify(t('transfer.selectOne'), 'info')
     return
   }
   renameTarget.value = selected[0]
@@ -582,7 +587,7 @@ async function commitRename() {
       await refreshLocal()
     }
   } catch (e) {
-    notify(`Rename failed: ${e}`)
+    notify(t('transfer.renameFailed', { error: backendError(e) }))
   } finally {
     busy.value = false
   }
@@ -608,7 +613,7 @@ async function commitMkdir(name: string) {
       await refreshLocal()
     }
   } catch (e) {
-    notify(`Cannot create folder: ${e}`)
+    notify(t('transfer.mkdirFailed', { error: backendError(e) }))
   }
 }
 

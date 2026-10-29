@@ -1,6 +1,7 @@
 import { onMounted, onUnmounted } from 'vue'
 import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
+import type { MessageSchema } from '@/i18n/en'
 
 /**
  * App-wide keyboard shortcuts.
@@ -9,15 +10,15 @@ import { useUiStore } from '@/stores/ui'
  * word, cursor back), so inside a terminal or a text field only the Ctrl+Shift
  * variants work — like in Windows Terminal. Elsewhere both forms do.
  */
-export const HOTKEYS = [
-  { keys: ['Ctrl', 'Shift', 'T'],   label: 'New session'        },
-  { keys: ['Ctrl', 'Shift', 'W'],   label: 'Close active tab'   },
-  { keys: ['Ctrl', 'Tab'],          label: 'Next tab'           },
-  { keys: ['Ctrl', 'Shift', 'Tab'], label: 'Previous tab'       },
-  { keys: ['Ctrl', 'Shift', 'F'],   label: 'Find in terminal'   },
-  { keys: ['Ctrl', 'Shift', 'B'],   label: 'Toggle sidebar'     },
-  { keys: ['F11'],                  label: 'Fullscreen'         },
-  { keys: ['Ctrl', ','],            label: 'Settings'           },
+export const HOTKEYS: { keys: string[]; labelKey: `hotkeys.${keyof MessageSchema['hotkeys']}` }[] = [
+  { keys: ['Ctrl', 'Shift', 'T'],   labelKey: 'hotkeys.newSession'    },
+  { keys: ['Ctrl', 'Shift', 'W'],   labelKey: 'hotkeys.closeTab'      },
+  { keys: ['Ctrl', 'Tab'],          labelKey: 'hotkeys.nextTab'       },
+  { keys: ['Ctrl', 'Shift', 'Tab'], labelKey: 'hotkeys.prevTab'       },
+  { keys: ['Ctrl', 'Shift', 'F'],   labelKey: 'hotkeys.find'          },
+  { keys: ['Ctrl', 'Shift', 'B'],   labelKey: 'hotkeys.toggleSidebar' },
+  { keys: ['F11'],                  labelKey: 'hotkeys.fullscreen'    },
+  { keys: ['Ctrl', ','],            labelKey: 'hotkeys.settings'      },
 ]
 
 const isTauri = '__TAURI_INTERNALS__' in window

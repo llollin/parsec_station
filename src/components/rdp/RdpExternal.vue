@@ -9,14 +9,14 @@
         <span class="rdp-badge">RDP</span>
       </div>
       <div class="rdp-toolbar__right">
-        <button class="rdp-btn" title="Copy host address" @click="copyHost">
+        <button class="rdp-btn" :title="t('rdp.copyHost')" @click="copyHost">
           <CopyIcon :size="13" />
         </button>
         <div class="rdp-toolbar__sep" />
         <button
           v-if="tab.status === 'connected'"
           class="rdp-btn rdp-btn--danger"
-          title="Disconnect"
+          :title="t('common.disconnect')"
           @click="disconnect"
         >
           <UnplugIcon :size="13" />
@@ -24,12 +24,12 @@
         <button
           v-if="tab.status === 'error' || tab.status === 'idle'"
           class="rdp-btn"
-          title="Reconnect"
+          :title="t('common.reconnect')"
           @click="connect"
         >
           <RefreshCwIcon :size="13" />
         </button>
-        <button class="rdp-btn" title="Close tab" @click="tabs.close(tab.id)">
+        <button class="rdp-btn" :title="t('common.closeTab')" @click="tabs.close(tab.id)">
           <XIcon :size="13" />
         </button>
       </div>
@@ -42,8 +42,8 @@
       <div v-if="tab.status === 'connecting'" class="rdp-state">
         <div class="rdp-spinner" />
         <div class="rdp-state__text">
-          <p class="rdp-state__title">Launching Remote Desktop…</p>
-          <p class="rdp-state__sub">Opening connection to <strong>{{ tab.host }}:{{ tab.port }}</strong></p>
+          <p class="rdp-state__title">{{ t('rdp.launching') }}</p>
+          <i18n-t keypath="rdp.openingTo" tag="p" class="rdp-state__sub" scope="global"><template #addr><strong>{{ tab.host }}:{{ tab.port }}</strong></template></i18n-t>
         </div>
       </div>
 
@@ -54,64 +54,64 @@
           <span class="rdp-monitor-dot" />
         </div>
         <div class="rdp-state__text">
-          <p class="rdp-state__title">RDP session is active</p>
+          <p class="rdp-state__title">{{ t('rdp.active') }}</p>
           <p class="rdp-state__sub">
-            <strong>{{ tab.host }}</strong> · port {{ tab.port }}
+            <strong>{{ tab.host }}</strong> · {{ t('rdp.portN', { n: tab.port }) }}
             <span v-if="tab.username"> · {{ tab.username }}</span>
           </p>
-          <p class="rdp-uptime">Connected {{ uptime }}</p>
+          <p class="rdp-uptime">{{ t('rdp.connectedFor', { time: uptime }) }}</p>
         </div>
 
         <div class="rdp-info-grid">
           <div class="rdp-info-row">
-            <span class="rdp-info-label">Host</span>
+            <span class="rdp-info-label">{{ t('common.host') }}</span>
             <span class="rdp-info-value mono">{{ tab.host }}</span>
           </div>
           <div class="rdp-info-row">
-            <span class="rdp-info-label">Port</span>
+            <span class="rdp-info-label">{{ t('common.port') }}</span>
             <span class="rdp-info-value mono">{{ tab.port }}</span>
           </div>
           <div class="rdp-info-row" v-if="tab.username">
-            <span class="rdp-info-label">User</span>
+            <span class="rdp-info-label">{{ t('rdp.user') }}</span>
             <span class="rdp-info-value mono">{{ tab.username }}</span>
           </div>
           <div class="rdp-info-row">
-            <span class="rdp-info-label">Resolution</span>
+            <span class="rdp-info-label">{{ t('rdp.resolution') }}</span>
             <span class="rdp-info-value mono">1280 × 800</span>
           </div>
           <div class="rdp-info-row">
-            <span class="rdp-info-label">Color depth</span>
-            <span class="rdp-info-value mono">32 bit</span>
+            <span class="rdp-info-label">{{ t('rdp.colorDepth') }}</span>
+            <span class="rdp-info-value mono">{{ t('sessionDialog.bits', { n: 32 }) }}</span>
           </div>
           <div class="rdp-info-row">
-            <span class="rdp-info-label">Client</span>
+            <span class="rdp-info-label">{{ t('rdp.client') }}</span>
             <span class="rdp-info-value mono">{{ clientLabel }}</span>
           </div>
         </div>
 
         <p class="rdp-hint">
           <InfoIcon :size="13" />
-          The Remote Desktop window is open on your desktop. Switch to it to interact with the remote system.
+          {{ t('rdp.externalHint') }}
         </p>
       </div>
 
       <!-- Error -->
       <div v-else-if="tab.status === 'error'" class="rdp-state rdp-state--error">
         <AlertCircleIcon :size="40" />
-        <p class="rdp-state__title">Connection failed</p>
+        <p class="rdp-state__title">{{ t('terminal.connectionFailed') }}</p>
         <p class="rdp-state__sub rdp-error-msg">{{ errorMsg }}</p>
         <button class="rdp-retry-btn" @click="connect">
-          <RefreshCwIcon :size="13" /> Retry
+          <RefreshCwIcon :size="13" /> {{ t('common.retry') }}
         </button>
       </div>
 
       <!-- Idle (session ended normally) -->
       <div v-else class="rdp-state rdp-state--idle">
         <MonitorIcon :size="48" />
-        <p class="rdp-state__title">Session ended</p>
-        <p class="rdp-state__sub">Remote Desktop connection to <strong>{{ tab.host }}</strong> was closed</p>
+        <p class="rdp-state__title">{{ t('rdp.sessionEnded') }}</p>
+        <i18n-t keypath="rdp.closedBy" tag="p" class="rdp-state__sub" scope="global"><template #host><strong>{{ tab.host }}</strong></template></i18n-t>
         <button class="rdp-retry-btn" @click="connect">
-          <PlayIcon :size="13" /> Reconnect
+          <PlayIcon :size="13" /> {{ t('common.reconnect') }}
         </button>
       </div>
 
@@ -130,14 +130,17 @@ import {
 import type { Tab } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
 import { useSessionsStore } from '@/stores/sessions'
+import { backendError } from '@/utils/backendError'
+import { useI18n } from 'vue-i18n'
 
 const props    = defineProps<{ tab: Tab }>()
 const tabs     = useTabsStore()
+const { t } = useI18n()
 const sessions = useSessionsStore()
 
 const errorMsg    = ref('')
 const connectedAt = ref<Date | null>(null)
-const uptime      = ref('0s')
+const uptime      = ref(t('rdp.uptimeS', { s: 0 }))
 const clientLabel = ref('mstsc.exe')
 
 const hasRdp = '__TAURI_INTERNALS__' in window
@@ -160,18 +163,18 @@ function startUptimeTicker() {
   uptimeTimer = setInterval(() => {
     if (!connectedAt.value) return
     const secs = Math.floor((Date.now() - connectedAt.value.getTime()) / 1000)
-    if (secs < 60)   { uptime.value = `${secs}s`; return }
+    if (secs < 60)   { uptime.value = t('rdp.uptimeS', { s: secs }); return }
     const mins = Math.floor(secs / 60)
-    if (mins < 60)   { uptime.value = `${mins}m ${secs % 60}s`; return }
+    if (mins < 60)   { uptime.value = t('rdp.uptimeMS', { m: mins, s: secs % 60 }); return }
     const hrs = Math.floor(mins / 60)
-    uptime.value = `${hrs}h ${mins % 60}m`
+    uptime.value = t('rdp.uptimeHM', { h: hrs, m: mins % 60 })
   }, 1000)
 }
 
 function stopUptimeTicker() {
   if (uptimeTimer) { clearInterval(uptimeTimer); uptimeTimer = null }
   connectedAt.value = null
-  uptime.value = '0s'
+  uptime.value = t('rdp.uptimeS', { s: 0 })
 }
 
 // ── Connect ────────────────────────────────────────────────────────────────
@@ -204,7 +207,7 @@ async function connect() {
       tabs.setStatus(props.tab.id, 'idle')
     } else {
       tabs.setStatus(props.tab.id, 'error')
-      errorMsg.value = `${clientLabel.value} exited with code ${e.payload}`
+      errorMsg.value = t('rdp.exitedWithCode', { client: clientLabel.value, code: e.payload })
     }
     sessions.setSessionStatus(props.tab.sessionId, 'idle')
   })
@@ -213,7 +216,7 @@ async function connect() {
     stopUptimeTicker()
     tabs.setStatus(props.tab.id, 'error')
     sessions.setSessionStatus(props.tab.sessionId, 'error')
-    errorMsg.value = e.payload
+    errorMsg.value = backendError(e.payload)
   })
 
   try {
@@ -245,7 +248,7 @@ async function connect() {
     stopUptimeTicker()
     tabs.setStatus(props.tab.id, 'error')
     sessions.setSessionStatus(props.tab.sessionId, 'error')
-    errorMsg.value = typeof err === 'string' ? err : (err as Error).message ?? 'Failed to launch RDP client'
+    errorMsg.value = backendError(err) || t('rdp.launchFailed')
   }
 }
 

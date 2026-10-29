@@ -1,20 +1,23 @@
 import type { Session, SessionGroup, SessionType } from '@/types'
 import { SESSION_LABELS } from '@/types'
+import { t } from '@/i18n'
 
 export type SessionSort    = 'manual' | 'name' | 'recent' | 'host'
 export type SessionGroupBy = 'folders' | 'type' | 'none'
 
-export const SORT_OPTIONS: { value: SessionSort; label: string }[] = [
-  { value: 'manual', label: 'Manual order' },
-  { value: 'name',   label: 'Name' },
-  { value: 'recent', label: 'Recently used' },
-  { value: 'host',   label: 'Host' },
+export type SessionViewLabelKey = `sessionView.${'sortManual' | 'sortName' | 'sortRecent' | 'sortHost' | 'groupFolders' | 'groupType' | 'groupNone'}`
+
+export const SORT_OPTIONS: { value: SessionSort; labelKey: SessionViewLabelKey }[] = [
+  { value: 'manual', labelKey: 'sessionView.sortManual' },
+  { value: 'name',   labelKey: 'sessionView.sortName' },
+  { value: 'recent', labelKey: 'sessionView.sortRecent' },
+  { value: 'host',   labelKey: 'sessionView.sortHost' },
 ]
 
-export const GROUP_OPTIONS: { value: SessionGroupBy; label: string }[] = [
-  { value: 'folders', label: 'Folders' },
-  { value: 'type',    label: 'Connection type' },
-  { value: 'none',    label: 'No grouping' },
+export const GROUP_OPTIONS: { value: SessionGroupBy; labelKey: SessionViewLabelKey }[] = [
+  { value: 'folders', labelKey: 'sessionView.groupFolders' },
+  { value: 'type',    labelKey: 'sessionView.groupType' },
+  { value: 'none',    labelKey: 'sessionView.groupNone' },
 ]
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -50,6 +53,11 @@ function flatten(groups: SessionGroup[]): Session[] {
 
 export const FAVORITES_ID = 'favorites'
 
+/** The built-in Favorites folder follows the interface language until the user renames it */
+export function groupDisplayName(g: Pick<SessionGroup, 'id' | 'name'>): string {
+  return g.id === FAVORITES_ID && g.name === 'Favorites' ? t('sessionView.favorites') : g.name
+}
+
 /**
  * The Favorites folder shows what is stored in it plus every starred session
  * from other folders (as a shortcut — the session stays where it is). Without a
@@ -62,7 +70,7 @@ function withFavorites(groups: SessionGroup[], collapsedVirtual: string[]): Sess
   if (!starred.length) return groups
   if (!fav) {
     // Not in the store, so read-only like the other virtual groups
-    return [{ id: FAVORITES_ID, name: 'Favorites', expanded: !collapsedVirtual.includes(FAVORITES_ID), sessions: starred, children: [], virtual: true }, ...groups]
+    return [{ id: FAVORITES_ID, name: t('sessionView.favorites'), expanded: !collapsedVirtual.includes(FAVORITES_ID), sessions: starred, children: [], virtual: true }, ...groups]
   }
   return groups.map(g => (g === fav ? { ...g, sessions: [...g.sessions, ...starred] } : g))
 }

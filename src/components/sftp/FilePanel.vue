@@ -15,13 +15,13 @@
     <div class="fpanel__header">
       <span class="fpanel__label">{{ label }}</span>
       <div class="fpanel__header-actions">
-        <button class="fpanel__btn" :disabled="!parentPath" @click.stop="navigateUp" title="Go up (Backspace)">
+        <button class="fpanel__btn" :disabled="!parentPath" @click.stop="navigateUp" :title="t('files.goUp')">
           <ArrowUpIcon :size="13" />
         </button>
-        <button class="fpanel__btn" @click.stop="$emit('refresh')" title="Refresh">
+        <button class="fpanel__btn" @click.stop="$emit('refresh')" :title="t('common.refresh')">
           <RefreshCwIcon :size="13" />
         </button>
-        <button class="fpanel__btn" @click.stop="$emit('mkdir')" title="New folder (F7)">
+        <button class="fpanel__btn" @click.stop="$emit('mkdir')" :title="t('files.newFolderF7')">
           <FolderPlusIcon :size="13" />
         </button>
       </div>
@@ -44,15 +44,15 @@
     <!-- Column headers -->
     <div class="fpanel__cols">
       <div class="fpanel__col fpanel__col--name" @click="toggleSort('name')">
-        Name
+        {{ t('common.name') }}
         <span class="fpanel__sort-icon" v-if="sortField === 'name'">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
       </div>
       <div class="fpanel__col fpanel__col--size" @click="toggleSort('size')">
-        Size
+        {{ t('common.size') }}
         <span class="fpanel__sort-icon" v-if="sortField === 'size'">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
       </div>
       <div class="fpanel__col fpanel__col--date" @click="toggleSort('date')">
-        Modified
+        {{ t('common.modified') }}
         <span class="fpanel__sort-icon" v-if="sortField === 'date'">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
       </div>
     </div>
@@ -61,7 +61,7 @@
     <div class="fpanel__list" ref="listEl" @contextmenu.prevent>
       <div v-if="loading" class="fpanel__loading">
         <div class="fpanel__spinner" />
-        Loading...
+        {{ t('files.loading') }}
       </div>
 
       <template v-else>
@@ -98,7 +98,7 @@
         </div>
 
         <div v-if="!loading && sorted.length === 0" class="fpanel__empty">
-          Empty directory
+          {{ t('files.empty') }}
         </div>
       </template>
     </div>
@@ -106,9 +106,9 @@
     <!-- Panel status bar -->
     <div class="fpanel__footer">
       <span v-if="selectedSet.size > 0">
-        {{ selectedSet.size }} selected · {{ fmtSize(selectedTotalSize) }}
+        {{ t('files.selected', { n: selectedSet.size, size: fmtSize(selectedTotalSize) }) }}
       </span>
-      <span v-else>{{ sorted.length }} items</span>
+      <span v-else>{{ t('files.items', sorted.length) }}</span>
     </div>
   </div>
 </template>
@@ -120,6 +120,7 @@ let dragSource: string | null = null
 
 <script setup lang="ts">
 import { isEditableTarget } from '@/utils/dom'
+import { useI18n } from 'vue-i18n'
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import {
   ArrowUpIcon, RefreshCwIcon, FolderPlusIcon,
@@ -147,6 +148,8 @@ const props = defineProps<{
   /** Panels whose rows may be dropped here */
   acceptFrom?: string
 }>()
+
+const { t, locale } = useI18n()
 
 const emit = defineEmits<{
   navigate: [path: string]
@@ -417,11 +420,12 @@ function scrollCursorIntoView() {
 // ── Formatting ───────────────────────────────────────────────────────────────
 
 function fmtSize(bytes: number): string {
-  if (bytes === 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  const units = t('files.sizeUnits').split(',')
+  if (bytes === 0) return `0 ${units[0]}`
   const i = Math.floor(Math.log(bytes) / Math.log(1024))
   const val = bytes / Math.pow(1024, i)
-  return `${val < 10 ? val.toFixed(1) : Math.round(val)} ${units[i]}`
+  const digits = val < 10 ? 1 : 0
+  return `${val.toLocaleString(locale.value, { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${units[i]}`
 }
 
 function fmtDate(ts: number | null): string {
@@ -429,11 +433,11 @@ function fmtDate(ts: number | null): string {
   const d = new Date(ts * 1000)
   const now = new Date()
   if (d.getFullYear() === now.getFullYear()) {
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+    return d.toLocaleDateString(locale.value, { month: 'short', day: 'numeric' })
       + ' '
-      + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+      + d.toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit' })
   }
-  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+  return d.toLocaleDateString(locale.value, { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
 // ── Exposed API ──────────────────────────────────────────────────────────────

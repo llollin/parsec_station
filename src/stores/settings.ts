@@ -1,9 +1,12 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
+import { resolveLocale, setLocale, type LanguagePref } from '@/i18n'
 
 const STORAGE_KEY = 'parsec.settings'
 
 export interface AppSettings {
+  /** Interface language */
+  language: LanguagePref
   /** Terminal */
   fontSize: number
   fontFamily: string
@@ -22,6 +25,7 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  language: 'auto',
   fontSize: 13,
   fontFamily: '"JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace',
   cursorBlink: true,
@@ -53,6 +57,8 @@ export const useSettingsStore = defineStore('settings', () => {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(value))
     } catch { /* storage unavailable — settings just won't persist */ }
   }, { deep: true })
+
+  watch(() => settings.value.language, (lang) => setLocale(resolveLocale(lang)), { immediate: true })
 
   // Mutate in place: components hold a reference to this object
   function reset() {

@@ -1,15 +1,15 @@
 <template>
   <div class="macros">
     <div class="macros__target">
-      <span class="macros__target-label">Runs in</span>
+      <span class="macros__target-label">{{ t('macros.runsIn') }}</span>
       <span class="macros__target-name" :class="{ 'macros__target-name--none': !activeTarget }">
-        {{ activeTarget ? activeTarget.title : 'no connected terminal' }}
+        {{ activeTarget ? activeTarget.title : t('macros.noTerminal') }}
       </span>
     </div>
 
     <div class="macros__list">
       <div v-for="m in store.macros" :key="m.id" class="macro" :title="m.text">
-        <button class="macro__run" :disabled="!activeTarget" title="Run in the active terminal" @click="runActive(m)">
+        <button class="macro__run" :disabled="!activeTarget" :title="t('macros.runActive')" @click="runActive(m)">
           <PlayIcon :size="12" />
         </button>
         <div class="macro__info" @dblclick="edit(m)">
@@ -20,38 +20,38 @@
           <button
             class="macro__action"
             :disabled="targets.length < 2"
-            :title="`Run in all ${targets.length} connected terminals`"
+            :title="t('macros.runAll', { n: targets.length })"
             @click="runAll(m)"
           >
             <CopyPlusIcon :size="12" />
           </button>
-          <button class="macro__action" title="Edit" @click="edit(m)"><PencilIcon :size="12" /></button>
-          <button class="macro__action macro__action--danger" title="Delete" @click="removeMacro(m)"><Trash2Icon :size="12" /></button>
+          <button class="macro__action" :title="t('common.edit')" @click="edit(m)"><PencilIcon :size="12" /></button>
+          <button class="macro__action macro__action--danger" :title="t('common.delete')" @click="removeMacro(m)"><Trash2Icon :size="12" /></button>
         </div>
       </div>
 
       <div v-if="!store.macros.length" class="macros__empty">
         <ZapIcon :size="28" />
-        <p>Save commands you type often<br />and send them with one click.</p>
+        <i18n-t keypath="macros.empty" tag="p" scope="global"><template #br><br /></template></i18n-t>
       </div>
     </div>
 
     <div class="macros__footer">
-      <button class="macros__new" @click="edit(null)"><PlusIcon :size="13" /> New Macro</button>
+      <button class="macros__new" @click="edit(null)"><PlusIcon :size="13" /> {{ t('macros.newMacro') }}</button>
     </div>
 
     <!-- Editor -->
     <Teleport to="body">
       <div v-if="draft" class="medit-overlay" @click.self="draft = null" @keydown.esc="draft = null">
         <div class="medit" role="dialog" aria-modal="true">
-          <div class="medit__header">{{ draft.id ? 'Edit Macro' : 'New Macro' }}</div>
+          <div class="medit__header">{{ draft.id ? t('macros.editMacro') : t('macros.newMacro') }}</div>
           <div class="medit__body">
             <label class="medit__field">
-              <span class="medit__label">Name</span>
-              <input ref="nameInput" v-model="draft.name" class="medit__input" placeholder="e.g. Restart nginx" />
+              <span class="medit__label">{{ t('common.name') }}</span>
+              <input ref="nameInput" v-model="draft.name" class="medit__input" :placeholder="t('macros.namePlaceholder')" />
             </label>
             <label class="medit__field">
-              <span class="medit__label">Commands <span class="medit__hint">one per line</span></span>
+              <span class="medit__label">{{ t('macros.commands') }} <span class="medit__hint">{{ t('macros.onePerLine') }}</span></span>
               <textarea
                 v-model="draft.text"
                 class="medit__input medit__textarea mono"
@@ -62,12 +62,12 @@
             </label>
             <label class="medit__check">
               <input v-model="draft.sendEnter" type="checkbox" />
-              Press Enter after the last line
+              {{ t('macros.sendEnter') }}
             </label>
           </div>
           <div class="medit__footer">
-            <button class="medit__btn medit__btn--ghost" @click="draft = null">Cancel</button>
-            <button class="medit__btn medit__btn--primary" :disabled="!canSave" @click="saveDraft">Save</button>
+            <button class="medit__btn medit__btn--ghost" @click="draft = null">{{ t('common.cancel') }}</button>
+            <button class="medit__btn medit__btn--primary" :disabled="!canSave" @click="saveDraft">{{ t('common.save') }}</button>
           </div>
         </div>
       </div>
@@ -83,9 +83,11 @@ import { useTabsStore } from '@/stores/tabs'
 import { macroToInput, type Macro } from '@/utils/macros'
 import { hasTerminal, sendToTerminal } from '@/composables/terminalRegistry'
 import { confirmDialog, notify } from '@/utils/dialogs'
+import { useI18n } from 'vue-i18n'
 
 const store = useMacrosStore()
 const tabs = useTabsStore()
+const { t } = useI18n()
 
 /** Connected terminal tabs (SSH, Telnet, serial) that can receive input. */
 const targets = computed(() =>
@@ -110,17 +112,17 @@ async function runAll(m: Macro) {
   if (!list.length) return
   const names = list.map(t => `• ${t.title} (${t.host})`).join('\n')
   const ok = await confirmDialog(
-    `Send "${m.name}" to ${list.length} terminals?\n\n${names}\n\n${firstLine(m.text)}`,
-    { okLabel: 'Send to all' },
+    `${t('macros.confirmRunAll', { name: m.name, n: list.length })}\n\n${names}\n\n${firstLine(m.text)}`,
+    { okLabel: t('macros.sendToAll') },
   )
   if (!ok) return
   const input = macroToInput(m)
   const failed = list.filter(t => !sendToTerminal(t.id, input))
-  if (failed.length) notify(`Not sent to: ${failed.map(t => t.title).join(', ')}`, 'warning')
+  if (failed.length) notify(t('macros.notSentTo', { list: failed.map(f => f.title).join(', ') }), 'warning')
 }
 
 async function removeMacro(m: Macro) {
-  if (await confirmDialog(`Delete macro "${m.name}"?`, { okLabel: 'Delete' })) store.remove(m.id)
+  if (await confirmDialog(t('macros.confirmDelete', { name: m.name }), { okLabel: t('common.delete') })) store.remove(m.id)
 }
 
 // ── Editor ────────────────────────────────────────────────────────────────

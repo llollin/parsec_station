@@ -5,80 +5,93 @@
         <div class="dialog__header">
           <div class="dialog__header-icon"><SettingsIcon :size="18" /></div>
           <div>
-            <h2 id="settings-title" class="dialog__title">Settings</h2>
-            <p class="dialog__subtitle">Saved on this computer and applied right away</p>
+            <h2 id="settings-title" class="dialog__title">{{ t('settings.title') }}</h2>
+            <p class="dialog__subtitle">{{ t('settings.subtitle') }}</p>
           </div>
-          <button class="dialog__close" title="Close (Esc)" @click="close"><XIcon :size="16" /></button>
+          <button class="dialog__close" :title="t('settings.closeEsc')" @click="close"><XIcon :size="16" /></button>
         </div>
 
         <div class="dialog__body">
           <section class="section">
-            <h3 class="section__title">Terminal</h3>
+            <h3 class="section__title">{{ t('settings.interface') }}</h3>
             <div class="grid">
               <label class="field">
-                <span class="field__label">Font</span>
-                <select v-model="s.fontFamily" class="field__input">
-                  <option v-for="f in FONTS" :key="f.value" :value="f.value">{{ f.label }}</option>
+                <span class="field__label">{{ t('settings.language') }}</span>
+                <select v-model="s.language" class="field__input">
+                  <option value="auto">{{ t('language.auto') }}</option>
+                  <option v-for="l in LOCALES" :key="l" :value="l">{{ t(`language.${l}`) }}</option>
                 </select>
-              </label>
-              <label class="field">
-                <span class="field__label">Font size</span>
-                <input v-model.number="s.fontSize" class="field__input" type="number" min="9" max="24" />
-              </label>
-              <label class="field">
-                <span class="field__label">Cursor</span>
-                <select v-model="s.cursorStyle" class="field__input">
-                  <option value="block">Block</option>
-                  <option value="bar">Bar</option>
-                  <option value="underline">Underline</option>
-                </select>
-              </label>
-              <label class="field">
-                <span class="field__label">Scrollback lines</span>
-                <input v-model.number="s.scrollback" class="field__input" type="number" min="100" max="100000" step="1000" />
-              </label>
-              <label class="check">
-                <input v-model="s.cursorBlink" type="checkbox" />
-                Blinking cursor
-              </label>
-              <label class="check">
-                <input v-model="s.copyOnSelect" type="checkbox" />
-                Copy selected text automatically
-              </label>
-              <label class="check check--span2">
-                <input v-model="s.highlightOutput" type="checkbox" />
-                Highlight IP addresses, links, errors and warnings in output
               </label>
             </div>
           </section>
 
           <section class="section">
-            <h3 class="section__title">Connections</h3>
+            <h3 class="section__title">{{ t('settings.terminal') }}</h3>
             <div class="grid">
               <label class="field">
-                <span class="field__label">SSH keepalive, seconds</span>
-                <input v-model.number="s.keepaliveSecs" class="field__input" type="number" min="0" max="600" />
-                <span class="field__hint">0 turns keepalives off. A connection is dropped after 3 missed replies.</span>
+                <span class="field__label">{{ t('settings.font') }}</span>
+                <select v-model="s.fontFamily" class="field__input">
+                  <option v-for="f in FONTS" :key="f.value" :value="f.value">{{ f.label ?? t('settings.systemMonospace') }}</option>
+                </select>
               </label>
               <label class="field">
-                <span class="field__label">Reconnect attempts</span>
+                <span class="field__label">{{ t('settings.fontSize') }}</span>
+                <input v-model.number="s.fontSize" class="field__input" type="number" min="9" max="24" />
+              </label>
+              <label class="field">
+                <span class="field__label">{{ t('settings.cursor') }}</span>
+                <select v-model="s.cursorStyle" class="field__input">
+                  <option value="block">{{ t('settings.cursorBlock') }}</option>
+                  <option value="bar">{{ t('settings.cursorBar') }}</option>
+                  <option value="underline">{{ t('settings.cursorUnderline') }}</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field__label">{{ t('settings.scrollback') }}</span>
+                <input v-model.number="s.scrollback" class="field__input" type="number" min="100" max="100000" step="1000" />
+              </label>
+              <label class="check">
+                <input v-model="s.cursorBlink" type="checkbox" />
+                {{ t('settings.cursorBlink') }}
+              </label>
+              <label class="check">
+                <input v-model="s.copyOnSelect" type="checkbox" />
+                {{ t('settings.copyOnSelect') }}
+              </label>
+              <label class="check check--span2">
+                <input v-model="s.highlightOutput" type="checkbox" />
+                {{ t('settings.highlightOutput') }}
+              </label>
+            </div>
+          </section>
+
+          <section class="section">
+            <h3 class="section__title">{{ t('settings.connections') }}</h3>
+            <div class="grid">
+              <label class="field">
+                <span class="field__label">{{ t('settings.keepalive') }}</span>
+                <input v-model.number="s.keepaliveSecs" class="field__input" type="number" min="0" max="600" />
+                <span class="field__hint">{{ t('settings.keepaliveHint') }}</span>
+              </label>
+              <label class="field">
+                <span class="field__label">{{ t('settings.reconnectAttempts') }}</span>
                 <input v-model.number="s.reconnectAttempts" class="field__input" type="number" min="1" max="100" :disabled="!s.autoReconnect" />
               </label>
               <label class="check check--span2">
                 <input v-model="s.autoReconnect" type="checkbox" />
-                Reconnect automatically when a connection drops
+                {{ t('settings.autoReconnect') }}
               </label>
               <label class="check check--span2">
                 <input v-model="s.serverMonitor" type="checkbox" />
-                Show server load in the status bar (Linux servers, SSH/SFTP)
+                {{ t('settings.serverMonitor') }}
               </label>
             </div>
           </section>
         </div>
 
         <div class="dialog__footer">
-          <button class="btn btn--ghost" @click="settingsStore.reset()">Reset to defaults</button>
-          <button class="btn btn--primary" @click="close">Done</button>
+          <button class="btn btn--ghost" @click="settingsStore.reset()">{{ t('settings.reset') }}</button>
+          <button class="btn btn--primary" @click="close">{{ t('common.done') }}</button>
         </div>
       </div>
     </div>
@@ -88,16 +101,21 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted } from 'vue'
 import { storeToRefs } from 'pinia'
+import { useI18n } from 'vue-i18n'
+import { LOCALES } from '@/i18n'
 import { SettingsIcon, XIcon } from 'lucide-vue-next'
 import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
 
-const FONTS = [
+const { t } = useI18n()
+
+// No label → translated "System monospace"
+const FONTS: { label?: string; value: string }[] = [
   { label: 'JetBrains Mono', value: '"JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace' },
   { label: 'Cascadia Code',  value: '"Cascadia Code", Consolas, "Courier New", monospace' },
   { label: 'Consolas',       value: 'Consolas, "Courier New", monospace' },
   { label: 'Courier New',    value: '"Courier New", monospace' },
-  { label: 'System monospace', value: 'monospace' },
+  { value: 'monospace' },
 ]
 
 const settingsStore = useSettingsStore()

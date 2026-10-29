@@ -21,6 +21,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, nextTick } from 'vue'
+import { t } from '@/i18n'
 
 const props = withDefaults(defineProps<{
   title: string
@@ -32,8 +33,8 @@ const props = withDefaults(defineProps<{
 }>(), {
   initial: '',
   placeholder: '',
-  okLabel: 'OK',
-  cancelLabel: 'Cancel',
+  okLabel: () => t('common.ok'),
+  cancelLabel: () => t('common.cancel'),
   selectAll: false,
 })
 

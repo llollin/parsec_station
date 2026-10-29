@@ -59,7 +59,10 @@
       "icons/icon.ico"
     ],
     "windows": {
-      "nsis": {}
+      "nsis": {
+        "languages": ["English", "Russian"],
+        "displayLanguageSelector": false
+      }
     }
   }
 }

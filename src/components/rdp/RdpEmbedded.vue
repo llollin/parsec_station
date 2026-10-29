@@ -12,7 +12,7 @@
         <button
           v-if="tab.status === 'connected'"
           class="rdp-btn rdp-btn--text"
-          title="Send Ctrl+Alt+Del"
+          :title="t('rdp.sendCad')"
           @click="sendCtrlAltDel"
         >
           Ctrl+Alt+Del
@@ -21,15 +21,15 @@
         <button
           v-if="tab.status === 'connected' || tab.status === 'connecting'"
           class="rdp-btn rdp-btn--danger"
-          title="Disconnect"
+          :title="t('common.disconnect')"
           @click="disconnect"
         >
           <UnplugIcon :size="13" />
         </button>
-        <button v-else class="rdp-btn" title="Reconnect" @click="connect()">
+        <button v-else class="rdp-btn" :title="t('common.reconnect')" @click="connect()">
           <RefreshCwIcon :size="13" />
         </button>
-        <button class="rdp-btn" title="Close tab" @click="tabs.close(tab.id)">
+        <button class="rdp-btn" :title="t('common.closeTab')" @click="tabs.close(tab.id)">
           <XIcon :size="13" />
         </button>
       </div>
@@ -55,25 +55,25 @@
 
       <div v-if="tab.status === 'connecting'" class="rdp-state">
         <div class="rdp-spinner" />
-        <p class="rdp-state__title">Connecting…</p>
+        <p class="rdp-state__title">{{ t('rdp.connecting') }}</p>
         <p class="rdp-state__sub"><strong>{{ tab.host }}:{{ tab.port }}</strong></p>
       </div>
 
       <div v-else-if="tab.status === 'error'" class="rdp-state rdp-state--error">
         <AlertCircleIcon :size="40" />
-        <p class="rdp-state__title">Connection failed</p>
+        <p class="rdp-state__title">{{ t('terminal.connectionFailed') }}</p>
         <p class="rdp-state__sub rdp-error-msg">{{ errorMsg }}</p>
         <button class="rdp-retry-btn" @click="connect()">
-          <RefreshCwIcon :size="13" /> Retry
+          <RefreshCwIcon :size="13" /> {{ t('common.retry') }}
         </button>
       </div>
 
       <div v-else-if="tab.status === 'idle'" class="rdp-state rdp-state--idle">
         <MonitorIcon :size="48" />
-        <p class="rdp-state__title">Session ended</p>
-        <p class="rdp-state__sub">{{ endMsg || `Remote Desktop connection to ${tab.host} was closed` }}</p>
+        <p class="rdp-state__title">{{ t('rdp.sessionEnded') }}</p>
+        <p class="rdp-state__sub">{{ endMsg || t('rdp.closedBy', { host: tab.host }) }}</p>
         <button class="rdp-retry-btn" @click="connect()">
-          <PlayIcon :size="13" /> Reconnect
+          <PlayIcon :size="13" /> {{ t('common.reconnect') }}
         </button>
       </div>
     </div>
@@ -87,12 +87,15 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { MonitorIcon, UnplugIcon, RefreshCwIcon, XIcon, AlertCircleIcon, PlayIcon } from 'lucide-vue-next'
 import type { Tab } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
+import { backendError } from '@/utils/backendError'
+import { useI18n } from 'vue-i18n'
 import { useSessionsStore } from '@/stores/sessions'
 import { confirmDialog } from '@/utils/dialogs'
 import { scancodeFor } from '@/utils/scancodes'
 
 const props    = defineProps<{ tab: Tab }>()
 const tabs     = useTabsStore()
+const { t } = useI18n()
 const sessions = useSessionsStore()
 
 const isTauri  = '__TAURI_INTERNALS__' in window
@@ -165,7 +168,7 @@ async function connect(trustFingerprint?: string) {
   unlistenClosed?.()
   unlistenClosed = await listen<string | null>(`rdp_closed_${props.tab.id}`, (e) => {
     if (e.payload) {
-      errorMsg.value = e.payload
+      errorMsg.value = backendError(e.payload)
       setStatus('error')
     } else {
       setStatus('idle')
@@ -202,17 +205,14 @@ async function connect(trustFingerprint?: string) {
     const msg = String(err)
     const [kind, fp] = [msg.split(':')[0], msg.slice(msg.indexOf(':') + 1)]
     if (kind === 'CERT_UNKNOWN' || kind === 'CERT_CHANGED') {
-      const question = kind === 'CERT_UNKNOWN'
-        ? `First connection to ${props.tab.host}:${props.tab.port}.\n\nServer key fingerprint (SHA-256):\n${fp}\n\nTrust this server?`
-        : `WARNING: the key of ${props.tab.host}:${props.tab.port} has changed!\n\n` +
-          `The server may have been reinstalled, or someone may be intercepting the connection.\n\n` +
-          `New key fingerprint (SHA-256):\n${fp}\n\nTrust the new key?`
-      if (await confirmDialog(question, { title: 'RDP server key', okLabel: 'Trust' })) {
+      const addr = `${props.tab.host}:${props.tab.port}`
+      const question = t(kind === 'CERT_UNKNOWN' ? 'rdp.keyUnknown' : 'rdp.keyChanged', { addr, fp })
+      if (await confirmDialog(question, { title: t('rdp.keyDialogTitle'), okLabel: t('rdp.trust') })) {
         return connect(fp)
       }
-      errorMsg.value = 'The server key was not trusted'
+      errorMsg.value = t('rdp.keyNotTrusted')
     } else {
-      errorMsg.value = msg
+      errorMsg.value = backendError(msg)
     }
     unlistenClosed?.()
     unlistenClosed = null

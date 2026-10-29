@@ -8,7 +8,7 @@
       </div>
       <div class="welcome__hero-text">
         <h1 class="welcome__title">Parsec</h1>
-        <p class="welcome__subtitle">Remote Connection Manager</p>
+        <p class="welcome__subtitle">{{ t('welcome.subtitle') }}</p>
       </div>
     </div>
 
@@ -16,24 +16,24 @@
     <div class="welcome__section">
       <h2 class="welcome__section-title">
         <ZapIcon :size="14" />
-        New Connection
+        {{ t('welcome.newConnection') }}
       </h2>
       <div class="welcome__card welcome__card--featured qc-launch">
         <div class="qc-tiles">
           <button
-            v-for="t in connectTypes"
-            :key="t.type"
+            v-for="ct in connectTypes"
+            :key="ct.type"
             class="qc-tile"
-            :class="`qc-tile--${t.type}`"
-            @click="ui.openNewSession(t.type)"
+            :class="`qc-tile--${ct.type}`"
+            @click="ui.openNewSession(ct.type)"
           >
-            <component :is="t.icon" :size="18" />
-            <span class="qc-tile__label">{{ t.label }}</span>
+            <component :is="ct.icon" :size="18" />
+            <span class="qc-tile__label">{{ ct.label }}</span>
           </button>
         </div>
         <button class="qc-tile qc-tile--new" @click="ui.openNewSession()">
           <PlusIcon :size="16" />
-          <span class="qc-tile__label">Custom…</span>
+          <span class="qc-tile__label">{{ t('welcome.custom') }}</span>
         </button>
       </div>
     </div>
@@ -42,7 +42,7 @@
     <div class="welcome__section">
       <h2 class="welcome__section-title">
         <ClockIcon :size="14" />
-        Recent Sessions
+        {{ t('welcome.recent') }}
       </h2>
 
       <div v-if="recentSessions.length > 0" class="welcome__grid">
@@ -74,10 +74,10 @@
 
       <div v-else class="welcome__empty">
         <ServerIcon :size="28" />
-        <p>No sessions yet.<br />Create one to get started.</p>
+        <i18n-t keypath="welcome.empty" tag="p" scope="global"><template #br><br /></template></i18n-t>
         <button class="welcome__empty-btn" @click="ui.showNewSession = true">
           <PlusIcon :size="13" />
-          New Session
+          {{ t('welcome.newSession') }}
         </button>
       </div>
     </div>
@@ -86,17 +86,17 @@
     <div class="welcome__section">
       <button class="welcome__section-title welcome__section-toggle" @click="shortcutsOpen = !shortcutsOpen">
         <KeyboardIcon :size="14" />
-        Keyboard Shortcuts
+        {{ t('welcome.shortcuts') }}
         <component :is="shortcutsOpen ? ChevronUpIcon : ChevronDownIcon" :size="13" class="toggle-chevron" />
       </button>
       <div v-if="shortcutsOpen" class="welcome__shortcuts">
-        <div v-for="sc in shortcuts" :key="sc.label" class="shortcut">
+        <div v-for="sc in shortcuts" :key="sc.labelKey" class="shortcut">
           <div class="shortcut__keys">
             <kbd v-for="k in sc.keys" :key="k">{{ k }}</kbd>
           </div>
-          <span class="shortcut__label">{{ sc.label }}</span>
+          <span class="shortcut__label">{{ t(sc.labelKey) }}</span>
         </div>
-        <p class="welcome__shortcuts-hint">Outside a terminal, plain Ctrl+T, Ctrl+W and Ctrl+B work too.</p>
+        <p class="welcome__shortcuts-hint">{{ t('welcome.shortcutsHint') }}</p>
       </div>
     </div>
 
@@ -116,11 +116,14 @@ import { useSessionsStore } from '@/stores/sessions'
 import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
 import { HOTKEYS } from '@/composables/useHotkeys'
+import { groupDisplayName } from '@/utils/sessionView'
+import { useI18n } from 'vue-i18n'
 import logoUrl from '@/assets/logo.png'
 
 const sessions = useSessionsStore()
 const tabs     = useTabsStore()
 const ui       = useUiStore()
+const { t, locale } = useI18n()
 
 // ── New connection tiles (open the full dialog preset to a type) ─────────
 const connectTypes = [
@@ -130,14 +133,14 @@ const connectTypes = [
   { type: 'sftp'   as SessionType, label: 'SFTP',   icon: FolderOpenIcon },
   { type: 'ftp'    as SessionType, label: 'FTP',    icon: GlobeIcon      },
   { type: 'telnet' as SessionType, label: 'Telnet', icon: RadioIcon      },
-  { type: 'serial' as SessionType, label: 'Serial', icon: RadioIcon      },
+  { type: 'serial' as SessionType, label: SESSION_LABELS.serial, icon: RadioIcon },
 ]
 
 // ── Recent sessions ────────────────────────────────────────────────────
 const sessionGroupMap = computed(() => {
   const map = new Map<string, string>()
   for (const group of sessions.groups) {
-    for (const s of group.sessions) map.set(s.id, group.name)
+    for (const s of group.sessions) map.set(s.id, groupDisplayName(group))
   }
   return map
 })
@@ -163,12 +166,13 @@ const recentSessions = computed(() =>
 function timeAgo(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime()
   const mins = Math.floor(diff / 60_000)
-  if (mins < 1)  return 'just now'
-  if (mins < 60) return `${mins}m ago`
+  if (mins < 1)  return t('welcome.justNow')
+  // "5 min. ago" / "5 мин. назад", "yesterday" / "вчера"
+  const rtf = new Intl.RelativeTimeFormat(locale.value, { numeric: 'auto', style: 'short' })
+  if (mins < 60) return rtf.format(-mins, 'minute')
   const h = Math.floor(mins / 60)
-  if (h < 24) return `${h}h ago`
-  const d = Math.floor(h / 24)
-  return d === 1 ? 'yesterday' : `${d}d ago`
+  if (h < 24) return rtf.format(-h, 'hour')
+  return rtf.format(-Math.floor(h / 24), 'day')
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────

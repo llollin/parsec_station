@@ -8,7 +8,7 @@
           <button
             class="sidebar__icon-btn"
             :class="{ 'sidebar__icon-btn--on': ui.sessionSort !== 'manual' || openMenu === 'sort' }"
-            :title="`Sort: ${currentLabel(SORT_OPTIONS, ui.sessionSort)}`"
+            :title="t('sidebar.sortTitle', { label: currentLabel(SORT_OPTIONS, ui.sessionSort) })"
             @click.stop="toggleMenu('sort')"
           >
             <ArrowUpDownIcon :size="13" />
@@ -16,13 +16,13 @@
           <button
             class="sidebar__icon-btn"
             :class="{ 'sidebar__icon-btn--on': ui.sessionGroupBy !== 'folders' || openMenu === 'group' }"
-            :title="`Group by: ${currentLabel(GROUP_OPTIONS, ui.sessionGroupBy)}`"
+            :title="t('sidebar.groupTitle', { label: currentLabel(GROUP_OPTIONS, ui.sessionGroupBy) })"
             @click.stop="toggleMenu('group')"
           >
             <LayersIcon :size="13" />
           </button>
         </template>
-        <button class="sidebar__icon-btn" @click="ui.toggleSidebar" title="Close panel">
+        <button class="sidebar__icon-btn" @click="ui.toggleSidebar" :title="t('sidebar.closePanel')">
           <PanelLeftCloseIcon :size="13" />
         </button>
       </div>
@@ -30,7 +30,7 @@
 
     <!-- Sort / group menu -->
     <div v-if="openMenu" class="sidebar__menu" @click.stop>
-      <div class="sidebar__menu-title">{{ openMenu === 'sort' ? 'Sort by' : 'Group by' }}</div>
+      <div class="sidebar__menu-title">{{ openMenu === 'sort' ? t('sidebar.sortBy') : t('sidebar.groupBy') }}</div>
       <button
         v-for="opt in (openMenu === 'sort' ? SORT_OPTIONS : GROUP_OPTIONS)"
         :key="opt.value"
@@ -38,7 +38,7 @@
         @click="pick(opt.value)"
       >
         <CheckIcon :size="12" class="sidebar__menu-check" :class="{ 'sidebar__menu-check--on': isPicked(opt.value) }" />
-        {{ opt.label }}
+        {{ t(opt.labelKey) }}
       </button>
     </div>
 
@@ -49,7 +49,7 @@
       <div v-else-if="ui.activePanel === 'sftp'" class="sftp-panel">
         <!-- Quick switcher across all file-transfer connections -->
         <template v-if="fileManagerTabs.length">
-          <div class="sftp-panel__label">Open connections</div>
+          <div class="sftp-panel__label">{{ t('sidebar.openConnections') }}</div>
           <button
             v-for="t in fileManagerTabs"
             :key="t.id"
@@ -84,17 +84,19 @@ import RemoteBrowser from '@/components/sftp/RemoteBrowser.vue'
 import MacrosPanel from '@/components/macros/MacrosPanel.vue'
 import { useUiStore } from '@/stores/ui'
 import { useTabsStore } from '@/stores/tabs'
-import { SORT_OPTIONS, GROUP_OPTIONS, type SessionSort, type SessionGroupBy } from '@/utils/sessionView'
+import { useI18n } from 'vue-i18n'
+import { SORT_OPTIONS, GROUP_OPTIONS, type SessionSort, type SessionGroupBy, type SessionViewLabelKey } from '@/utils/sessionView'
 
 const ui = useUiStore()
 const tabs = useTabsStore()
+const { t } = useI18n()
 
 const fileManagerTabs = computed(() => tabs.tabs.filter(t => t.type === 'sftp' || t.type === 'ftp'))
 
 const panelTitle = computed(() => ({
-  sessions: 'Sessions',
-  sftp: 'File Manager',
-  macros: 'Macros',
+  sessions: t('panels.sessions'),
+  sftp: t('panels.fileManager'),
+  macros: t('panels.macros'),
 }[ui.activePanel]))
 
 // ── Sort / group menu ─────────────────────────────────────────────────────
@@ -104,8 +106,9 @@ function toggleMenu(menu: 'sort' | 'group') {
   openMenu.value = openMenu.value === menu ? null : menu
 }
 
-function currentLabel(options: { value: string; label: string }[], value: string) {
-  return options.find(o => o.value === value)?.label ?? value
+function currentLabel(options: readonly { value: string; labelKey: SessionViewLabelKey }[], value: string) {
+  const opt = options.find(o => o.value === value)
+  return opt ? t(opt.labelKey) : value
 }
 
 function isPicked(value: string) {

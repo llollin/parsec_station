@@ -4,7 +4,7 @@
     <div class="statusbar__left">
       <div class="statusbar__item statusbar__item--connections" @click="ui.setPanel('sessions')">
         <span class="statusbar__conn-dot" />
-        <span>{{ sessions.connectedCount }} connected</span>
+        <span>{{ t('statusBar.connected', { n: sessions.connectedCount }) }}</span>
       </div>
 
       <div v-if="activeTab" class="statusbar__item">
@@ -15,41 +15,41 @@
       <div
         v-if="pingable && activeTab?.status === 'connected'"
         class="statusbar__item statusbar__item--latency"
-        :title="latency === null ? 'Measuring SSH round-trip time…' : 'SSH round-trip time'"
+        :title="latency === null ? t('statusBar.measuringRtt') : t('statusBar.rtt')"
       >
         <ActivityIcon :size="11" />
-        <span>{{ latency === null ? '—' : `${latency} ms` }}</span>
+        <span>{{ latency === null ? '—' : t('units.ms', { n: latency }) }}</span>
       </div>
 
       <!-- Server monitor (Linux servers behind SSH/SFTP tabs) -->
       <template v-if="stats">
         <div class="statusbar__sep" />
-        <div class="statusbar__item" title="CPU usage">
+        <div class="statusbar__item" :title="t('statusBar.cpu')">
           <CpuIcon :size="11" />
           <span class="statusbar__num">{{ stats.cpuPct === null ? '—' : `${fmt(stats.cpuPct, 0)}%` }}</span>
           <span class="statusbar__meter"><span :style="{ width: `${stats.cpuPct ?? 0}%` }" /></span>
         </div>
-        <div class="statusbar__item" title="Memory used / total">
+        <div class="statusbar__item" :title="t('statusBar.memory')">
           <MemoryStickIcon :size="11" />
-          <span class="statusbar__num">{{ fmt(stats.memUsedGb, 2) }} GB / {{ fmt(stats.memTotalGb, 2) }} GB</span>
+          <span class="statusbar__num">{{ t('units.gb', { n: fmt(stats.memUsedGb, 2) }) }} / {{ t('units.gb', { n: fmt(stats.memTotalGb, 2) }) }}</span>
         </div>
-        <div class="statusbar__item" title="Network upload (physical interfaces)">
+        <div class="statusbar__item" :title="t('statusBar.upload')">
           <ArrowUpIcon :size="11" class="statusbar__up" />
           <span class="statusbar__num">{{ rate(stats.txMbps) }}</span>
         </div>
-        <div class="statusbar__item" title="Network download (physical interfaces)">
+        <div class="statusbar__item" :title="t('statusBar.download')">
           <ArrowDownIcon :size="11" class="statusbar__down" />
           <span class="statusbar__num">{{ rate(stats.rxMbps) }}</span>
         </div>
-        <div class="statusbar__item" title="Uptime">
+        <div class="statusbar__item" :title="t('statusBar.uptime')">
           <ClockIcon :size="11" />
           <span>{{ formatUptime(stats.uptimeSec) }}</span>
         </div>
-        <div class="statusbar__item" title="Logged-in users">
+        <div class="statusbar__item" :title="t('statusBar.users')">
           <UsersIcon :size="11" />
           <span>{{ stats.users }}</span>
         </div>
-        <div class="statusbar__item" title="Root filesystem usage">
+        <div class="statusbar__item" :title="t('statusBar.disk')">
           <HardDriveIcon :size="11" />
           <span>/: {{ stats.diskPct }}%</span>
         </div>
@@ -69,7 +69,7 @@
       </div>
 
       <div class="statusbar__item">
-        <span>{{ sessions.totalCount }} sessions</span>
+        <span>{{ t('statusBar.sessions', sessions.totalCount) }}</span>
       </div>
     </div>
   </footer>
@@ -89,10 +89,12 @@ import { useUiStore } from '@/stores/ui'
 import { useSettingsStore } from '@/stores/settings'
 import { useServerMonitor } from '@/composables/useServerMonitor'
 import { formatUptime } from '@/utils/serverStats'
+import { useI18n } from 'vue-i18n'
 
 const sessions = useSessionsStore()
 const tabs = useTabsStore()
 const ui = useUiStore()
+const { t, locale } = useI18n()
 
 const PING_INTERVAL_MS = 5000
 const hasTauri = '__TAURI_INTERNALS__' in window
@@ -147,12 +149,12 @@ const { stats } = useServerMonitor(monitoredTab, monitorOn)
 
 // Locale-aware numbers: "2,95" in Russian, "2.95" in English
 function fmt(n: number, digits: number) {
-  return n.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })
+  return n.toLocaleString(locale.value, { minimumFractionDigits: digits, maximumFractionDigits: digits })
 }
 
 function rate(mbps: number | null) {
   if (mbps === null) return '—'
-  return mbps >= 1000 ? `${fmt(mbps / 1000, 2)} Gb/s` : `${fmt(mbps, 2)} Mb/s`
+  return mbps >= 1000 ? t('units.gbps', { n: fmt(mbps / 1000, 2) }) : t('units.mbps', { n: fmt(mbps, 2) })
 }
 </script>
 

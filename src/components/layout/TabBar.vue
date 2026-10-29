@@ -19,7 +19,7 @@
         <button
           class="tabbar__tab-close"
           @click.stop="tabs.close(tab.id)"
-          title="Close tab"
+          :title="t('common.closeTab')"
         >
           <XIcon :size="10" />
         </button>
@@ -27,7 +27,7 @@
 
       <button
         class="tabbar__new-btn"
-        title="New session (Ctrl+T)"
+        :title="t('tabBar.newSession')"
         @click="ui.showNewSession = true"
       >
         <PlusIcon :size="14" />
@@ -46,9 +46,11 @@ import {
 import type { SessionType } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
+import { useI18n } from 'vue-i18n'
 
 const tabs = useTabsStore()
 const ui = useUiStore()
+const { t } = useI18n()
 const tabsEl = ref<HTMLElement>()
 
 function typeIcon(type: SessionType) {

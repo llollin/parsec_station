@@ -12,13 +12,13 @@
     <div class="titlebar__right">
       <button class="titlebar__wc-btn" @click="ui.showNewSession = true">
         <ZapIcon :size="12" />
-        Quick Connect
+        {{ t('titleBar.quickConnect') }}
       </button>
       <div class="titlebar__sep" />
       <div class="titlebar__controls">
-        <button class="wc wc--min" title="Minimize" @click="winMinimize"><MinusIcon :size="10"/></button>
-        <button class="wc wc--max" title="Maximize" @click="winMaximize"><SquareIcon :size="10"/></button>
-        <button class="wc wc--close" title="Close" @click="winClose"><XIcon :size="10"/></button>
+        <button class="wc wc--min" :title="t('titleBar.minimize')" @click="winMinimize"><MinusIcon :size="10"/></button>
+        <button class="wc wc--max" :title="t('titleBar.maximize')" @click="winMaximize"><SquareIcon :size="10"/></button>
+        <button class="wc wc--close" :title="t('common.close')" @click="winClose"><XIcon :size="10"/></button>
       </div>
     </div>
   </header>
@@ -26,10 +26,12 @@
 
 <script setup lang="ts">
 import { ZapIcon, MinusIcon, SquareIcon, XIcon } from 'lucide-vue-next'
+import { useI18n } from 'vue-i18n'
 import { useUiStore } from '@/stores/ui'
 import logoUrl from '@/assets/logo.png'
 
 const ui = useUiStore()
+const { t } = useI18n()
 
 const isTauri = '__TAURI_INTERNALS__' in window
 

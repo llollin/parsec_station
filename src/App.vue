@@ -15,9 +15,12 @@ import { useUiStore } from '@/stores/ui'
 import { useSessionsStore } from '@/stores/sessions'
 import { useHotkeys } from '@/composables/useHotkeys'
 import { useMacrosStore } from '@/stores/macros'
+import { useSettingsStore } from '@/stores/settings'
 
 const ui       = useUiStore()
 const sessions = useSessionsStore()
+// Applies the saved interface language before anything else renders
+useSettingsStore()
 
 useHotkeys()
 

@@ -1,6 +1,7 @@
 import type { Tab } from '@/types'
 import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
+import { t } from '@/i18n'
 
 /**
  * Builds the `config` argument of `ssh_connect` / `sftp_connect` for a tab:
@@ -16,7 +17,7 @@ export function buildSshConfig(tab: Tab, opts: { cols?: number; rows?: number; f
   // Never fall back to a direct connection silently: the host may only be
   // reachable (or only meant to be reached) through the jump host
   if (tab.jumpSessionId && !jumpSession) {
-    throw new Error('The jump host session of this connection no longer exists — pick another one in the session settings')
+    throw new Error(t('ssh.jumpMissing'))
   }
 
   return {

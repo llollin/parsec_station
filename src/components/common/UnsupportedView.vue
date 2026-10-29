@@ -1,13 +1,12 @@
 <template>
   <div class="unsupported">
     <MonitorOffIcon :size="36" class="unsupported__icon" />
-    <h3 class="unsupported__title">{{ SESSION_LABELS[tab.type] }} is not supported yet</h3>
-    <p class="unsupported__text">
-      Parsec can't open <span class="mono">{{ tab.host }}:{{ tab.port }}</span> —
-      a built-in {{ SESSION_LABELS[tab.type] }} viewer hasn't been implemented.
-      The session is kept, so it will work once support lands.
-    </p>
-    <button class="unsupported__btn" @click="tabs.close(tab.id)">Close tab</button>
+    <h3 class="unsupported__title">{{ t('unsupported.title', { type: SESSION_LABELS[tab.type] }) }}</h3>
+    <i18n-t keypath="unsupported.text" tag="p" class="unsupported__text" scope="global">
+      <template #address><span class="mono">{{ tab.host }}:{{ tab.port }}</span></template>
+      <template #type>{{ SESSION_LABELS[tab.type] }}</template>
+    </i18n-t>
+    <button class="unsupported__btn" @click="tabs.close(tab.id)">{{ t('common.closeTab') }}</button>
   </div>
 </template>
 
@@ -17,9 +16,11 @@ import { MonitorOffIcon } from 'lucide-vue-next'
 import type { Tab } from '@/types'
 import { SESSION_LABELS } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
+import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{ tab: Tab }>()
 const tabs = useTabsStore()
+const { t } = useI18n()
 
 // Nothing is connecting — don't leave the tab spinning
 onMounted(() => tabs.setStatus(props.tab.id, 'idle'))

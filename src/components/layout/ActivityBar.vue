@@ -18,7 +18,7 @@
       <button
         class="actbar__btn"
         :class="{ 'actbar__btn--active': ui.showSettings }"
-        title="Settings (Ctrl+,)"
+        :title="t('panels.settingsHotkey')"
         @click="ui.showSettings = true"
       >
         <SettingsIcon :size="18" />
@@ -33,14 +33,16 @@ import { computed } from 'vue'
 import { ServerIcon, FolderOpenIcon, SettingsIcon, ZapIcon } from 'lucide-vue-next'
 import { useUiStore, type ActivityPanel } from '@/stores/ui'
 import { useSessionsStore } from '@/stores/sessions'
+import { useI18n } from 'vue-i18n'
 
 const ui = useUiStore()
 const sessions = useSessionsStore()
+const { t } = useI18n()
 
 const topItems = computed<{ id: ActivityPanel; label: string; icon: any; badge: number | null }[]>(() => [
-  { id: 'sessions', label: 'Sessions',     icon: ServerIcon,     badge: sessions.connectedCount || null },
-  { id: 'sftp',     label: 'File Manager', icon: FolderOpenIcon, badge: null },
-  { id: 'macros',   label: 'Macros',       icon: ZapIcon,        badge: null },
+  { id: 'sessions', label: t('panels.sessions'),    icon: ServerIcon,     badge: sessions.connectedCount || null },
+  { id: 'sftp',     label: t('panels.fileManager'), icon: FolderOpenIcon, badge: null },
+  { id: 'macros',   label: t('panels.macros'),      icon: ZapIcon,        badge: null },
 ])
 </script>
 

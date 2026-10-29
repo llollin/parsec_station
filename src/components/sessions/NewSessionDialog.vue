@@ -8,10 +8,10 @@
             <component :is="isEditMode ? EditIcon : PlusCircleIcon" :size="18" />
           </div>
           <div>
-            <h2 class="dialog__title">{{ isEditMode ? 'Edit Session' : 'New Session' }}</h2>
-            <p class="dialog__subtitle">{{ isEditMode ? 'Update connection settings' : 'Configure a remote connection' }}</p>
+            <h2 class="dialog__title">{{ isEditMode ? t('sessionDialog.editTitle') : t('sessionDialog.newTitle') }}</h2>
+            <p class="dialog__subtitle">{{ isEditMode ? t('sessionDialog.editSubtitle') : t('sessionDialog.newSubtitle') }}</p>
           </div>
-          <button class="dialog__close" @click="closeDialog">
+          <button class="dialog__close" :title="t('common.close')" @click="closeDialog">
             <XIcon :size="16" />
           </button>
         </div>
@@ -20,40 +20,40 @@
         <div class="dialog__body">
           <!-- Session type selector -->
           <div class="field">
-            <label class="field__label">Connection Type</label>
+            <label class="field__label">{{ t('sessionDialog.connectionType') }}</label>
             <div class="type-grid">
               <button
-                v-for="t in sessionTypes"
-                :key="t.type"
+                v-for="st in sessionTypes"
+                :key="st.type"
                 class="type-card"
-                :class="{ 'type-card--active': form.type === t.type }"
-                @click="selectType(t.type)"
+                :class="{ 'type-card--active': form.type === st.type }"
+                @click="selectType(st.type)"
               >
-                <div class="type-card__icon" :class="`icon--${t.type}`">
-                  <component :is="t.icon" :size="18" />
+                <div class="type-card__icon" :class="`icon--${st.type}`">
+                  <component :is="st.icon" :size="18" />
                 </div>
-                <span class="type-card__label">{{ t.label }}</span>
-                <span class="type-card__port">{{ t.type === 'serial' ? 'COM' : ':' + SESSION_DEFAULTS[t.type] }}</span>
+                <span class="type-card__label">{{ st.label }}</span>
+                <span class="type-card__port">{{ st.type === 'serial' ? 'COM' : ':' + SESSION_DEFAULTS[st.type] }}</span>
               </button>
             </div>
             <p v-if="form.type === 'vnc'" class="field__note">
-              The built-in VNC viewer isn't implemented yet — the session can be saved, but not opened.
+              {{ t('sessionDialog.vncNote') }}
             </p>
           </div>
 
           <!-- Two-column form -->
           <div class="form-grid">
             <div class="field field--span2">
-              <label class="field__label">Session Name <span class="field__required">*</span></label>
-              <input v-model="form.name" class="field__input" placeholder="e.g. prod-web-01" />
+              <label class="field__label">{{ t('sessionDialog.sessionName') }} <span class="field__required">*</span></label>
+              <input v-model="form.name" class="field__input" :placeholder="t('sessionDialog.namePlaceholder')" />
             </div>
 
             <template v-if="isSerial">
               <div class="field">
-                <label class="field__label">Serial Port <span class="field__required">*</span></label>
+                <label class="field__label">{{ t('sessionDialog.serialPort') }} <span class="field__required">*</span></label>
                 <div class="file-input">
                   <input v-model="form.host" class="field__input" list="serial-port-list" :placeholder="serialPlaceholder" />
-                  <button class="file-input__browse" title="Rescan serial ports" @click="loadSerialPorts">
+                  <button class="file-input__browse" :title="t('sessionDialog.rescanPorts')" @click="loadSerialPorts">
                     <RefreshCwIcon :size="12" :class="{ spin: serialPortsLoading }" />
                   </button>
                 </div>
@@ -64,7 +64,7 @@
               </div>
 
               <div class="field">
-                <label class="field__label">Baud Rate</label>
+                <label class="field__label">{{ t('sessionDialog.baudRate') }}</label>
                 <input v-model.number="form.port" class="field__input" type="number" min="1" list="baud-rate-list" />
                 <datalist id="baud-rate-list">
                   <option v-for="b in SERIAL_BAUD_RATES" :key="b" :value="b" />
@@ -74,24 +74,24 @@
 
             <template v-else>
               <div class="field field--span2">
-                <label class="field__label">Host / IP Address <span class="field__required">*</span></label>
-                <input v-model="form.host" class="field__input" placeholder="192.168.1.1 or hostname.example.com" />
+                <label class="field__label">{{ t('sessionDialog.hostAddress') }} <span class="field__required">*</span></label>
+                <input v-model="form.host" class="field__input" :placeholder="t('sessionDialog.hostPlaceholder')" />
               </div>
 
               <div class="field">
-                <label class="field__label">Port</label>
+                <label class="field__label">{{ t('common.port') }}</label>
                 <input v-model.number="form.port" class="field__input" type="number" />
               </div>
 
               <div v-if="hasUsername" class="field">
-                <label class="field__label">Username</label>
+                <label class="field__label">{{ t('common.username') }}</label>
                 <input v-model="form.username" class="field__input" placeholder="root" />
               </div>
             </template>
 
             <template v-if="form.type === 'ssh' || form.type === 'sftp'">
               <div class="field field--span2">
-                <label class="field__label">Authentication</label>
+                <label class="field__label">{{ t('sessionDialog.authentication') }}</label>
                 <div class="auth-tabs">
                   <button
                     v-for="a in ['password', 'key']"
@@ -99,39 +99,39 @@
                     class="auth-tab"
                     :class="{ 'auth-tab--active': authMode === a }"
                     @click="setAuthMode(a as 'password' | 'key')"
-                  >{{ a === 'password' ? 'Password' : 'Private Key' }}</button>
+                  >{{ a === 'password' ? t('common.password') : t('sessionDialog.privateKey') }}</button>
                 </div>
               </div>
 
               <div v-if="authMode === 'password'" class="field field--span2">
-                <label class="field__label">Password</label>
+                <label class="field__label">{{ t('common.password') }}</label>
                 <input v-model="form.password" class="field__input" type="password" placeholder="••••••••" />
               </div>
 
               <div v-else class="field field--span2">
-                <label class="field__label">Private Key Path</label>
+                <label class="field__label">{{ t('sessionDialog.privateKeyPath') }}</label>
                 <div class="file-input">
                   <input v-model="form.keyPath" class="field__input" placeholder="~/.ssh/id_rsa" />
-                  <button class="file-input__browse" @click="browseKeyFile">Browse</button>
+                  <button class="file-input__browse" @click="browseKeyFile">{{ t('sessionDialog.browse') }}</button>
                 </div>
               </div>
 
               <div v-if="authMode === 'key'" class="field field--span2">
-                <label class="field__label">Key Passphrase <span class="field__hint">optional — asked on connect if empty</span></label>
+                <label class="field__label">{{ t('sessionDialog.keyPassphrase') }} <span class="field__hint">{{ t('sessionDialog.keyPassphraseHint') }}</span></label>
                 <input v-model="form.password" class="field__input" type="password" placeholder="••••••••" autocomplete="off" />
               </div>
 
               <div class="field field--span2">
-                <label class="field__label">Jump Host <span class="field__hint">connect through another saved SSH session</span></label>
+                <label class="field__label">{{ t('sessionDialog.jumpHost') }} <span class="field__hint">{{ t('sessionDialog.jumpHostHint') }}</span></label>
                 <select v-model="jumpSessionId" class="field__input">
-                  <option value="">None — connect directly</option>
+                  <option value="">{{ t('sessionDialog.jumpNone') }}</option>
                   <option v-for="j in jumpOptions" :key="j.id" :value="j.id">{{ j.label }}</option>
                 </select>
               </div>
             </template>
 
             <div v-if="form.type === 'rdp'" class="field field--span2">
-              <label class="field__label">Password</label>
+              <label class="field__label">{{ t('common.password') }}</label>
               <input v-model="form.password" class="field__input" type="password" placeholder="••••••••" autocomplete="off" />
             </div>
 
@@ -139,104 +139,104 @@
               <div class="field field--span2">
                 <label class="anon-label">
                   <input type="checkbox" v-model="ftpAnonymous" class="anon-checkbox" @change="onAnonChange" />
-                  Anonymous login
+                  {{ t('sessionDialog.ftpAnonymous') }}
                 </label>
               </div>
               <div v-if="!ftpAnonymous" class="field field--span2">
-                <label class="field__label">Password</label>
+                <label class="field__label">{{ t('common.password') }}</label>
                 <input v-model="form.password" class="field__input" type="password" placeholder="••••••••" />
               </div>
               <div class="field field--span2">
                 <label class="anon-label">
                   <input type="checkbox" v-model="ftpTls" class="anon-checkbox" />
-                  Encrypt with TLS (explicit FTPS)
+                  {{ t('sessionDialog.ftpTls') }}
                 </label>
                 <label v-if="ftpTls" class="anon-label">
                   <input type="checkbox" v-model="ftpAcceptInvalid" class="anon-checkbox" />
-                  Accept an untrusted certificate (self-signed servers)
+                  {{ t('sessionDialog.ftpAcceptInvalid') }}
                 </label>
                 <span v-if="ftpTls && ftpAcceptInvalid" class="field__error">
-                  The connection is encrypted, but the server's identity isn't checked.
+                  {{ t('sessionDialog.ftpUnverifiedWarning') }}
                 </span>
               </div>
             </template>
 
             <div class="field">
-              <label class="field__label">Group</label>
+              <label class="field__label">{{ t('sessionDialog.group') }}</label>
               <select v-model="form.group" class="field__input">
                 <option v-for="g in groupOptions" :key="g.id" :value="g.id">{{ g.label }}</option>
               </select>
             </div>
 
             <div class="field">
-              <label class="field__label">Description</label>
-              <input v-model="form.description" class="field__input" placeholder="Optional note" />
+              <label class="field__label">{{ t('sessionDialog.description') }}</label>
+              <input v-model="form.description" class="field__input" :placeholder="t('sessionDialog.descriptionPlaceholder')" />
             </div>
           </div>
 
           <!-- SSH port forwarding -->
           <div v-if="form.type === 'ssh'" class="rdp-section">
-            <h3 class="rdp-section__title">Port Forwarding</h3>
+            <h3 class="rdp-section__title">{{ t('sessionDialog.portForwarding') }}</h3>
             <div v-for="(f, i) in forwards" :key="i" class="fwd-row">
-              <select v-model="f.kind" class="field__input fwd-row__kind" :title="FORWARD_HINTS[f.kind]">
-                <option value="local">Local</option>
-                <option value="remote">Remote</option>
+              <select v-model="f.kind" class="field__input fwd-row__kind" :title="t(FORWARD_HINTS[f.kind])">
+                <option value="local">{{ t('sessionDialog.fwdLocal') }}</option>
+                <option value="remote">{{ t('sessionDialog.fwdRemote') }}</option>
                 <option value="dynamic">SOCKS</option>
               </select>
               <input
                 v-model.number="f.bindPort"
                 class="field__input fwd-row__port"
                 type="number" min="0" max="65535"
-                :placeholder="f.kind === 'remote' ? 'server port' : 'local port'"
+                :placeholder="f.kind === 'remote' ? t('sessionDialog.fwdServerPort') : t('sessionDialog.fwdLocalPort')"
               />
               <template v-if="f.kind !== 'dynamic'">
                 <span class="fwd-row__arrow">→</span>
                 <input
                   v-model="f.destHost"
                   class="field__input fwd-row__host"
-                  :placeholder="f.kind === 'local' ? 'host (as seen by server)' : 'localhost'"
+                  :placeholder="f.kind === 'local' ? t('sessionDialog.fwdHostAsServer') : 'localhost'"
                 />
                 <span class="fwd-row__colon">:</span>
-                <input v-model.number="f.destPort" class="field__input fwd-row__port" type="number" min="1" max="65535" placeholder="port" />
+                <input v-model.number="f.destPort" class="field__input fwd-row__port" type="number" min="1" max="65535" :placeholder="t('sessionDialog.fwdPort')" />
               </template>
-              <span v-else class="fwd-row__note">SOCKS5 proxy on 127.0.0.1</span>
-              <button class="fwd-row__remove" title="Remove" @click="forwards.splice(i, 1)"><XIcon :size="12" /></button>
+              <span v-else class="fwd-row__note">{{ t('sessionDialog.fwdSocksNote') }}</span>
+              <button class="fwd-row__remove" :title="t('sessionDialog.fwdRemove')" @click="forwards.splice(i, 1)"><XIcon :size="12" /></button>
             </div>
-            <p v-if="forwards.length" class="fwd-hint">{{ FORWARD_HINTS[forwards[forwards.length - 1].kind] }}</p>
-            <button class="fwd-add" @click="addForward"><PlusIcon :size="12" /> Add forward</button>
+            <p v-if="forwards.length" class="fwd-hint">{{ t(FORWARD_HINTS[forwards[forwards.length - 1].kind]) }}</p>
+            <button class="fwd-add" @click="addForward"><PlusIcon :size="12" /> {{ t('sessionDialog.fwdAdd') }}</button>
           </div>
 
           <!-- Serial line settings -->
           <div v-if="isSerial" class="rdp-section">
-            <h3 class="rdp-section__title">Serial Line</h3>
+            <h3 class="rdp-section__title">{{ t('sessionDialog.serialLine') }}</h3>
             <div class="form-grid">
               <div class="field">
-                <label class="field__label">Data Bits</label>
+                <label class="field__label">{{ t('sessionDialog.dataBits') }}</label>
                 <select v-model.number="serial.dataBits" class="field__input">
                   <option v-for="n in [5, 6, 7, 8]" :key="n" :value="n">{{ n }}</option>
                 </select>
               </div>
               <div class="field">
-                <label class="field__label">Parity</label>
+                <label class="field__label">{{ t('sessionDialog.parity') }}</label>
                 <select v-model="serial.parity" class="field__input">
-                  <option value="none">None</option>
-                  <option value="odd">Odd</option>
-                  <option value="even">Even</option>
+                  <option value="none">{{ t('sessionDialog.parityNone') }}</option>
+                  <option value="odd">{{ t('sessionDialog.parityOdd') }}</option>
+                  <option value="even">{{ t('sessionDialog.parityEven') }}</option>
                 </select>
               </div>
               <div class="field">
-                <label class="field__label">Stop Bits</label>
+                <label class="field__label">{{ t('sessionDialog.stopBits') }}</label>
                 <select v-model.number="serial.stopBits" class="field__input">
                   <option :value="1">1</option>
                   <option :value="2">2</option>
                 </select>
               </div>
               <div class="field">
-                <label class="field__label">Flow Control</label>
+                <label class="field__label">{{ t('sessionDialog.flowControl') }}</label>
                 <select v-model="serial.flowControl" class="field__input">
-                  <option value="none">None</option>
-                  <option value="software">XON/XOFF (software)</option>
-                  <option value="hardware">RTS/CTS (hardware)</option>
+                  <option value="none">{{ t('sessionDialog.flowNone') }}</option>
+                  <option value="software">{{ t('sessionDialog.flowSoftware') }}</option>
+                  <option value="hardware">{{ t('sessionDialog.flowHardware') }}</option>
                 </select>
               </div>
             </div>
@@ -244,84 +244,81 @@
 
           <!-- RDP-specific settings -->
           <div v-if="form.type === 'rdp'" class="rdp-section">
-            <h3 class="rdp-section__title">Remote Desktop Options</h3>
+            <h3 class="rdp-section__title">{{ t('sessionDialog.rdpOptions') }}</h3>
 
             <div class="form-grid">
               <div class="field">
-                <label class="field__label">Domain</label>
-                <input v-model="rdp.domain" class="field__input" placeholder="Optional" />
+                <label class="field__label">{{ t('sessionDialog.domain') }}</label>
+                <input v-model="rdp.domain" class="field__input" :placeholder="t('sessionDialog.optional')" />
               </div>
 
               <div class="field">
-                <label class="field__label">Color Depth</label>
+                <label class="field__label">{{ t('sessionDialog.colorDepth') }}</label>
                 <select v-model.number="rdp.colorDepth" class="field__input">
-                  <option :value="15">15 bit</option>
-                  <option :value="16">16 bit</option>
-                  <option :value="24">24 bit</option>
-                  <option :value="32">32 bit</option>
+                  <option v-for="n in [15, 16, 24, 32]" :key="n" :value="n">{{ t('sessionDialog.bits', { n }) }}</option>
                 </select>
               </div>
 
               <div class="field field--span2 rdp-checks">
                 <label class="chk-label">
                   <input type="checkbox" v-model="rdp.fullScreen" class="anon-checkbox" />
-                  Full screen
+                  {{ t('sessionDialog.fullScreen') }}
                 </label>
                 <label class="chk-label">
                   <input type="checkbox" v-model="rdp.adminSession" class="anon-checkbox" />
-                  Admin / console session
+                  {{ t('sessionDialog.adminSession') }}
                 </label>
                 <label class="chk-label">
                   <input type="checkbox" v-model="rdp.ignoreCertificate" class="anon-checkbox" />
-                  Ignore certificate errors
+                  {{ t('sessionDialog.ignoreCertificate') }}
                 </label>
-                <label class="chk-label" title="Open in mstsc (Windows) or xfreerdp (Linux) instead of the built-in viewer">
+                <label class="chk-label" :title="t('sessionDialog.externalClientHint')">
                   <input type="checkbox" v-model="rdp.externalClient" class="anon-checkbox" />
-                  External client
+                  {{ t('sessionDialog.externalClient') }}
                 </label>
               </div>
 
               <div class="field field--span2 rdp-checks">
                 <label class="chk-label">
                   <input type="checkbox" v-model="rdp.redirectClipboard" class="anon-checkbox" />
-                  Clipboard
+                  {{ t('sessionDialog.clipboard') }}
                 </label>
                 <label class="chk-label">
                   <input type="checkbox" v-model="rdp.redirectDrives" class="anon-checkbox" />
-                  Drives
+                  {{ t('sessionDialog.drives') }}
                 </label>
                 <label class="chk-label">
                   <input type="checkbox" v-model="rdp.redirectPrinters" class="anon-checkbox" />
-                  Printers
+                  {{ t('sessionDialog.printers') }}
                 </label>
                 <label class="chk-label">
                   <input type="checkbox" v-model="rdp.redirectAudio" class="anon-checkbox" />
-                  Audio
+                  {{ t('sessionDialog.audio') }}
                 </label>
               </div>
 
               <div class="field field--span2">
                 <label class="chk-label">
                   <input type="checkbox" v-model="rdpUseGateway" class="anon-checkbox" />
-                  Use RD Gateway
+                  {{ t('sessionDialog.useGateway') }}
                 </label>
               </div>
 
               <template v-if="rdpUseGateway">
                 <div class="field field--span2">
-                  <label class="field__label">Gateway Host</label>
+                  <label class="field__label">{{ t('sessionDialog.gatewayHost') }}</label>
                   <input v-model="rdp.gatewayHost" class="field__input" placeholder="gateway.example.com" />
                 </div>
                 <div class="field">
-                  <label class="field__label">Gateway Port</label>
+                  <label class="field__label">{{ t('sessionDialog.gatewayPort') }}</label>
                   <input v-model.number="rdp.gatewayPort" class="field__input" type="number" placeholder="443" />
                 </div>
                 <div class="field">
-                  <label class="field__label">Gateway Username</label>
+                  <label class="field__label">{{ t('sessionDialog.gatewayUsername') }}</label>
                   <input v-model="rdp.gatewayUsername" class="field__input" />
                 </div>
                 <div class="field field--span2">
-                  <label class="field__label">Gateway Password</label>
+                  <label class="field__label">{{ t('sessionDialog.gatewayPassword') }}</label>
                   <input v-model="rdp.gatewayPassword" class="field__input" type="password" placeholder="••••••••" />
                 </div>
               </template>
@@ -331,18 +328,18 @@
 
         <!-- Footer -->
         <div class="dialog__footer">
-          <button class="btn btn--ghost" @click="closeDialog">Cancel</button>
+          <button class="btn btn--ghost" @click="closeDialog">{{ t('common.cancel') }}</button>
           <template v-if="isEditMode">
             <button class="btn btn--primary" :disabled="!canSubmit" @click="saveEdit">
               <EditIcon :size="13" />
-              Save Changes
+              {{ t('sessionDialog.saveChanges') }}
             </button>
           </template>
           <template v-else>
-            <button class="btn btn--secondary" @click="saveAndClose">Save Only</button>
+            <button class="btn btn--secondary" @click="saveAndClose">{{ t('sessionDialog.saveOnly') }}</button>
             <button class="btn btn--primary" :disabled="!canSubmit" @click="saveAndConnect">
               <ZapIcon :size="13" />
-              Save & Connect
+              {{ t('sessionDialog.saveConnect') }}
             </button>
           </template>
         </div>
@@ -358,14 +355,17 @@ import {
   TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, GlobeIcon, RefreshCwIcon, PlusIcon,
 } from 'lucide-vue-next'
 import type { SessionType, SessionGroup, RdpOptions, SerialOptions, PortForward } from '@/types'
-import { SESSION_DEFAULTS, SERIAL_BAUD_RATES } from '@/types'
+import { SESSION_DEFAULTS, SERIAL_BAUD_RATES, SESSION_LABELS } from '@/types'
 import { useUiStore } from '@/stores/ui'
 import { useSessionsStore } from '@/stores/sessions'
 import { useTabsStore } from '@/stores/tabs'
+import { groupDisplayName } from '@/utils/sessionView'
+import { useI18n } from 'vue-i18n'
 
 const ui = useUiStore()
 const sessions = useSessionsStore()
 const tabs = useTabsStore()
+const { t } = useI18n()
 
 const isEditMode = computed(() => ui.editSessionId !== null)
 
@@ -409,11 +409,11 @@ const serial = ref(defaultSerial())
 const jumpSessionId = ref('')
 const forwards = ref<PortForward[]>([])
 
-const FORWARD_HINTS: Record<PortForward['kind'], string> = {
-  local:   'Local: a port on this computer reaches host:port from the server — like ssh -L.',
-  remote:  'Remote: a port on the server reaches host:port on this computer — like ssh -R.',
-  dynamic: 'SOCKS: a SOCKS5 proxy on this computer that goes out through the server — like ssh -D.',
-}
+const FORWARD_HINTS = {
+  local:   'sessionDialog.fwdHintLocal',
+  remote:  'sessionDialog.fwdHintRemote',
+  dynamic: 'sessionDialog.fwdHintDynamic',
+} as const satisfies Record<PortForward['kind'], string>
 
 const jumpOptions = computed(() =>
   sessions.allSessions
@@ -448,7 +448,7 @@ const serialPortsError = ref('')
 
 function buildGroupOptions(list: SessionGroup[], depth = 0): { id: string; label: string }[] {
   return list.flatMap(g => [
-    { id: g.id, label: '　'.repeat(depth) + (depth ? '↳ ' : '') + g.name },
+    { id: g.id, label: '　'.repeat(depth) + (depth ? '↳ ' : '') + groupDisplayName(g) },
     ...buildGroupOptions(g.children ?? [], depth + 1),
   ])
 }
@@ -481,7 +481,7 @@ async function loadSerialPorts() {
     const { invoke } = await import('@tauri-apps/api/core')
     serialPorts.value = await invoke('serial_list_ports')
     if (!form.value.host && serialPorts.value.length) form.value.host = serialPorts.value[0].name
-    if (!serialPorts.value.length) serialPortsError.value = 'No serial ports found'
+    if (!serialPorts.value.length) serialPortsError.value = t('sessionDialog.noSerialPorts')
   } catch (e) {
     serialPortsError.value = String(e)
   } finally {
@@ -529,7 +529,7 @@ const sessionTypes = [
   { type: 'sftp' as SessionType,   label: 'SFTP',   icon: FolderOpenIcon },
   { type: 'ftp' as SessionType,    label: 'FTP',    icon: GlobeIcon      },
   { type: 'telnet' as SessionType, label: 'Telnet', icon: RadioIcon      },
-  { type: 'serial' as SessionType, label: 'Serial', icon: RadioIcon      },
+  { type: 'serial' as SessionType, label: SESSION_LABELS.serial, icon: RadioIcon },
 ]
 
 function selectType(type: SessionType) {
@@ -561,10 +561,10 @@ async function browseKeyFile() {
   if (!('__TAURI_INTERNALS__' in window)) return
   const { open } = await import('@tauri-apps/plugin-dialog')
   const filePath = await open({
-    title: 'Select Private Key',
+    title: t('sessionDialog.selectKey'),
     filters: [
-      { name: 'Private Keys', extensions: ['pem', 'key', 'ppk'] },
-      { name: 'All Files',    extensions: ['*'] },
+      { name: t('sessionDialog.privateKeys'), extensions: ['pem', 'key', 'ppk'] },
+      { name: t('io.allFiles'),               extensions: ['*'] },
     ],
     multiple: false,
     directory: false,

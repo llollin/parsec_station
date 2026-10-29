@@ -34,27 +34,27 @@
         class="node__name"
         :class="{ 'node__name--top': depth === 0 }"
         @dblclick.stop="!group.virtual && startRename(group)"
-      >{{ group.name }}</span>
+      >{{ groupDisplayName(group) }}</span>
 
       <span v-if="renamingId !== group.id" class="node__count">{{ totalCount }}</span>
 
       <!-- Hover actions (not shown during rename) -->
       <div v-if="renamingId !== group.id && !group.virtual" class="node__actions">
-        <button class="node__action" title="New subfolder" @click.stop="addSubfolder">
+        <button class="node__action" :title="t('group.newSubfolder')" @click.stop="addSubfolder">
           <FolderPlusIcon :size="10" />
         </button>
-        <button class="node__action" title="Rename" @click.stop="startRename(group)">
+        <button class="node__action" :title="t('common.rename')" @click.stop="startRename(group)">
           <PencilIcon :size="10" />
         </button>
         <button
           v-if="group.id !== 'favorites'"
           class="node__action node__action--danger"
-          title="Delete"
+          :title="t('common.delete')"
           @click.stop="requestDelete"
         >
           <Trash2Icon :size="10" />
         </button>
-        <button class="node__action node__action--add" title="New session in group" @click.stop="newSessionHere">
+        <button class="node__action node__action--add" :title="t('group.newSessionHere')" @click.stop="newSessionHere">
           <PlusIcon :size="10" />
         </button>
       </div>
@@ -63,12 +63,17 @@
     <!-- Inline delete confirmation -->
     <div v-if="deleting" class="node__confirm">
       <span class="node__confirm-text">
-        Delete <strong>{{ group.name }}</strong>
-        <template v-if="deleteCount"> + {{ deleteCount }} session{{ deleteCount > 1 ? 's' : '' }}</template>?
+        <i18n-t v-if="deleteCount" keypath="group.confirmDeleteWith" :plural="deleteCount" scope="global">
+          <template #name><strong>{{ groupDisplayName(group) }}</strong></template>
+          <template #n>{{ deleteCount }}</template>
+        </i18n-t>
+        <i18n-t v-else keypath="group.confirmDelete" scope="global">
+          <template #name><strong>{{ groupDisplayName(group) }}</strong></template>
+        </i18n-t>
       </span>
       <div class="node__confirm-actions">
-        <button class="node__confirm-btn" @click="deleting = false">No</button>
-        <button class="node__confirm-btn node__confirm-btn--danger" @click="doDelete">Delete</button>
+        <button class="node__confirm-btn" @click="deleting = false">{{ t('group.no') }}</button>
+        <button class="node__confirm-btn node__confirm-btn--danger" @click="doDelete">{{ t('common.delete') }}</button>
       </div>
     </div>
 
@@ -100,11 +105,14 @@ import SessionItem from './SessionItem.vue'
 import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
 import type { SessionGroup } from '@/types'
+import { groupDisplayName } from '@/utils/sessionView'
+import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{ group: SessionGroup; depth: number }>()
 
 const sessions = useSessionsStore()
 const ui = useUiStore()
+const { t } = useI18n()
 
 function countSessions(g: SessionGroup): number {
   return g.sessions.length + (g.children ?? []).reduce((acc, c) => acc + countSessions(c), 0)
@@ -132,7 +140,7 @@ const renameInput = ref<HTMLInputElement | null>(null)
 
 function startRename(group: SessionGroup) {
   renamingId.value  = group.id
-  renameValue.value = group.name
+  renameValue.value = groupDisplayName(group)
   nextTick(() => {
     renameInput.value?.focus()
     renameInput.value?.select()
@@ -170,7 +178,7 @@ function doDelete() {
 // ── New subfolder ──────────────────────────────────────────────────────────
 function addSubfolder() {
   if (!props.group.expanded) sessions.toggleGroup(props.group.id)
-  const id = sessions.addGroup('New Folder', props.group.id)
+  const id = sessions.addGroup(t('group.newFolderName'), props.group.id)
   ui.pendingRenameGroupId = id
 }
 

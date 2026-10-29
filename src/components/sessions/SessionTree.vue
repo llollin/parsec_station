@@ -7,7 +7,7 @@
         v-model="sessions.searchQuery"
         class="tree__search-input"
         type="text"
-        placeholder="Search sessions..."
+        :placeholder="t('tree.search')"
         spellcheck="false"
       />
       <button v-if="sessions.searchQuery" class="tree__search-clear" @click="sessions.searchQuery = ''">
@@ -37,8 +37,11 @@
       <!-- Empty state -->
       <div v-if="isEmpty" class="tree__empty">
         <SearchIcon :size="24" />
-        <p v-if="sessions.searchQuery">No sessions match<br /><strong>{{ sessions.searchQuery }}</strong></p>
-        <p v-else>No sessions yet</p>
+        <i18n-t v-if="sessions.searchQuery" keypath="tree.noMatch" tag="p" scope="global">
+          <template #br><br /></template>
+          <template #query><strong>{{ sessions.searchQuery }}</strong></template>
+        </i18n-t>
+        <p v-else>{{ t('tree.empty') }}</p>
       </div>
     </div>
 
@@ -51,15 +54,15 @@
     <div class="tree__footer">
       <button class="tree__add-btn" @click="ui.showNewSession = true">
         <PlusIcon :size="13" />
-        New Session
+        {{ t('tree.newSession') }}
       </button>
-      <button class="tree__add-folder-btn" title="New group" @click="addNewGroup">
+      <button class="tree__add-folder-btn" :title="t('tree.newGroup')" @click="addNewGroup">
         <FolderPlusIcon :size="13" />
       </button>
-      <button class="tree__import-btn" title="Import sessions (Parsec JSON, MobaXterm)" :disabled="ioBusy" @click="importSessions">
+      <button class="tree__import-btn" :title="t('tree.importTitle')" :disabled="ioBusy" @click="importSessions">
         <DownloadIcon :size="13" />
       </button>
-      <button class="tree__import-btn" title="Export sessions (without passwords)" :disabled="ioBusy" @click="exportToFile">
+      <button class="tree__import-btn" :title="t('tree.exportTitle')" :disabled="ioBusy" @click="exportToFile">
         <UploadIcon :size="13" />
       </button>
     </div>
@@ -76,10 +79,12 @@ import { useUiStore } from '@/stores/ui'
 import { useMacrosStore } from '@/stores/macros'
 import { arrangeSessions } from '@/utils/sessionView'
 import { exportSessions, decodeImportFile, parseImport } from '@/utils/sessionsIo'
+import { useI18n } from 'vue-i18n'
 
 const sessions = useSessionsStore()
 const ui = useUiStore()
 const macros = useMacrosStore()
+const { t } = useI18n()
 
 const view = computed(() =>
   arrangeSessions(sessions.filteredGroups, ui.sessionSort, ui.sessionGroupBy, ui.collapsedVirtual))
@@ -88,7 +93,7 @@ const isEmpty = computed(() => (view.value.flat ? !view.value.flat.length : !vie
 
 // ── New group ─────────────────────────────────────────────────────────────
 function addNewGroup() {
-  const id = sessions.addGroup('New Group')
+  const id = sessions.addGroup(t('tree.newGroupName'))
   ui.pendingRenameGroupId = id
 }
 
@@ -106,20 +111,16 @@ function showMessage(text: string, error = false) {
   messageTimer = setTimeout(() => { ioMessage.value = '' }, error ? 12000 : 8000)
 }
 
-function plural(n: number, word: string) {
-  return `${n} ${word}${n === 1 ? '' : 's'}`
-}
-
 async function importSessions() {
   if (!isTauri || ioBusy.value) return
   const { open } = await import('@tauri-apps/plugin-dialog')
   const path = await open({
-    title: 'Import sessions',
+    title: t('io.importDialog'),
     multiple: false,
     directory: false,
     filters: [
-      { name: 'Sessions (Parsec, MobaXterm)', extensions: ['json', 'mxtsessions', 'ini'] },
-      { name: 'All Files', extensions: ['*'] },
+      { name: t('io.filterSessions'), extensions: ['json', 'mxtsessions', 'ini'] },
+      { name: t('io.allFiles'), extensions: ['*'] },
     ],
   })
   if (!path) return
@@ -132,13 +133,16 @@ async function importSessions() {
     const { added, duplicates } = sessions.importGroups(groups)
     const addedMacros = macros.importMacros(importedMacros)
 
-    const parts = [`Imported ${plural(added, 'session')}`]
-    if (addedMacros) parts.push(`${plural(addedMacros, 'macro')}`)
-    if (duplicates) parts.push(`${duplicates} already existed`)
-    if (skipped.length) parts.push(`${skipped.length} skipped (${skipped.slice(0, 3).join('; ')}${skipped.length > 3 ? '; …' : ''})`)
+    const parts = [t('io.imported', added)]
+    if (addedMacros) parts.push(t('io.macros', addedMacros))
+    if (duplicates) parts.push(t('io.duplicates', { n: duplicates }))
+    if (skipped.length) {
+      const list = skipped.slice(0, 3).join('; ') + (skipped.length > 3 ? '; …' : '')
+      parts.push(t('io.skipped', { n: skipped.length, list }))
+    }
     showMessage(parts.join(' · '), added === 0 && addedMacros === 0 && skipped.length > 0)
   } catch (e) {
-    showMessage(`Import failed: ${e instanceof Error ? e.message : e}`, true)
+    showMessage(t('io.importFailed', { error: e instanceof Error ? e.message : String(e) }), true)
   } finally {
     ioBusy.value = false
   }
@@ -148,9 +152,9 @@ async function exportToFile() {
   if (!isTauri || ioBusy.value) return
   const { save } = await import('@tauri-apps/plugin-dialog')
   const path = await save({
-    title: 'Export sessions',
+    title: t('io.exportDialog'),
     defaultPath: 'parsec-sessions.json',
-    filters: [{ name: 'Parsec sessions', extensions: ['json'] }],
+    filters: [{ name: t('io.filterParsec'), extensions: ['json'] }],
   })
   if (!path) return
 
@@ -158,10 +162,14 @@ async function exportToFile() {
   try {
     const { invoke } = await import('@tauri-apps/api/core')
     await invoke('export_write_file', { path, contents: exportSessions(sessions.groups, macros.macros) })
-    const macroNote = macros.macros.length ? ` and ${plural(macros.macros.length, 'macro')}` : ''
-    showMessage(`Exported ${plural(sessions.totalCount, 'session')}${macroNote}. Passwords are not included.`)
+    showMessage(macros.macros.length
+      ? t('io.exportedWithMacros', {
+        sessions: t('io.sessionsCount', sessions.totalCount),
+        macros: t('io.macros', macros.macros.length),
+      })
+      : t('io.exported', sessions.totalCount))
   } catch (e) {
-    showMessage(`Export failed: ${e instanceof Error ? e.message : e}`, true)
+    showMessage(t('io.exportFailed', { error: e instanceof Error ? e.message : String(e) }), true)
   } finally {
     ioBusy.value = false
   }

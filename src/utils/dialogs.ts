@@ -1,3 +1,5 @@
+import { t } from '@/i18n'
+
 const isTauri = '__TAURI_INTERNALS__' in window
 
 /**
@@ -14,8 +16,8 @@ export async function confirmDialog(
   return ask(message, {
     title: opts.title ?? 'Parsec',
     kind: 'warning',
-    okLabel: opts.okLabel ?? 'OK',
-    cancelLabel: 'Cancel',
+    okLabel: opts.okLabel ?? t('common.ok'),
+    cancelLabel: t('common.cancel'),
   })
 }
 
