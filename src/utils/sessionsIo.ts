@@ -1,5 +1,6 @@
 import type { Session, SessionGroup, SessionType } from '@/types'
 import { SESSION_DEFAULTS } from '@/types'
+import type { Macro } from '@/utils/macros'
 
 /** Parsec's own export format. Secrets are never written to it. */
 export const EXPORT_FORMAT = 'parsec-sessions'
@@ -7,6 +8,8 @@ export const EXPORT_VERSION = 1
 
 export interface ImportResult {
   groups: SessionGroup[]
+  /** Saved macros carried by the file (empty for MobaXterm imports) */
+  macros: Macro[]
   /** Human-readable reasons for entries that could not be imported */
   skipped: string[]
 }
@@ -36,13 +39,30 @@ function sanitizeGroup(g: SessionGroup): SessionGroup {
   }
 }
 
-export function exportSessions(groups: SessionGroup[]): string {
+export function exportSessions(groups: SessionGroup[], macros: Macro[] = []): string {
   return JSON.stringify({
     format: EXPORT_FORMAT,
     version: EXPORT_VERSION,
     exportedAt: new Date().toISOString(),
     groups: groups.map(sanitizeGroup),
+    macros,
   }, null, 2)
+}
+
+/** Keeps only well-formed macro entries from an imported file. */
+function normalizeMacros(raw: any): Macro[] {
+  if (!Array.isArray(raw)) return []
+  const macros: Macro[] = []
+  for (const m of raw) {
+    if (!m || typeof m.name !== 'string' || typeof m.text !== 'string') continue
+    macros.push({
+      id: newId('m'),
+      name: m.name,
+      text: m.text,
+      sendEnter: m.sendEnter !== false,
+    })
+  }
+  return macros
 }
 
 // ── Decoding ──────────────────────────────────────────────────────────────
@@ -111,7 +131,8 @@ function parseParsecJson(text: string): ImportResult {
     if (!mapped) skipped.push(`"${s.name}": its jump host isn't in the file — imported without it`)
     s.jumpSessionId = mapped
   })
-  return { groups: result, skipped }
+  const macros = Array.isArray(data) ? [] : normalizeMacros(data?.macros)
+  return { groups: result, macros, skipped }
 }
 
 // ── MobaXterm (.mxtsessions / MobaXterm.ini) ──────────────────────────────
@@ -194,7 +215,7 @@ function parseMoba(text: string): ImportResult {
     return g.sessions.length > 0 || g.children.length > 0
   }
   prune(root)
-  return { groups: root.sessions.length || root.children!.length ? [root] : [], skipped }
+  return { groups: root.sessions.length || root.children!.length ? [root] : [], macros: [], skipped }
 }
 
 // ── Entry point ───────────────────────────────────────────────────────────

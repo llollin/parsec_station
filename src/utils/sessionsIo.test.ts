@@ -58,6 +58,34 @@ describe('parseImport — Parsec JSON', () => {
   })
 })
 
+describe('macros in export / import', () => {
+  const macros = [
+    { id: 'm1', name: 'restart nginx', text: 'sudo systemctl restart nginx', sendEnter: true },
+    { id: 'm2', name: 'tail log', text: 'tail -f /var/log/app.log', sendEnter: false },
+  ]
+
+  it('round-trips macros through export and import', () => {
+    const json = exportSessions([{ id: 'g', name: 'G', expanded: true, children: [], sessions: [session({})] }], macros)
+    expect(JSON.parse(json).macros).toHaveLength(2)
+
+    const { macros: imported } = parseImport(json)
+    expect(imported.map(m => [m.name, m.text, m.sendEnter]))
+      .toEqual([['restart nginx', 'sudo systemctl restart nginx', true], ['tail log', 'tail -f /var/log/app.log', false]])
+    // Fresh ids so an import never collides with existing macros
+    expect(imported[0].id).not.toBe('m1')
+  })
+
+  it('exports an empty macro list when none are given, and drops malformed ones', () => {
+    expect(JSON.parse(exportSessions([])).macros).toEqual([])
+    const file = JSON.stringify({ format: EXPORT_FORMAT, groups: [], macros: [{ name: 'ok', text: 'ls' }, { name: 'bad' }, null] })
+    expect(parseImport(file).macros.map(m => m.name)).toEqual(['ok'])
+  })
+
+  it('MobaXterm imports carry no macros', () => {
+    expect(parseImport('[Bookmarks]\r\nrouter=#98#1%h%23%%%2%%%%%0%0%%1080%#MobaFont%10#0# #-1').macros).toEqual([])
+  })
+})
+
 describe('parseImport — MobaXterm', () => {
   const moba = [
     '[Bookmarks]',

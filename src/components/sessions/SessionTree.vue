@@ -73,11 +73,13 @@ import SessionGroupNode from './SessionGroupNode.vue'
 import SessionItem from './SessionItem.vue'
 import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
+import { useMacrosStore } from '@/stores/macros'
 import { arrangeSessions } from '@/utils/sessionView'
 import { exportSessions, decodeImportFile, parseImport } from '@/utils/sessionsIo'
 
 const sessions = useSessionsStore()
 const ui = useUiStore()
+const macros = useMacrosStore()
 
 const view = computed(() =>
   arrangeSessions(sessions.filteredGroups, ui.sessionSort, ui.sessionGroupBy, ui.collapsedVirtual))
@@ -126,13 +128,15 @@ async function importSessions() {
   try {
     const { invoke } = await import('@tauri-apps/api/core')
     const bytes = await invoke<ArrayBuffer>('import_read_file', { path })
-    const { groups, skipped } = parseImport(decodeImportFile(bytes))
+    const { groups, macros: importedMacros, skipped } = parseImport(decodeImportFile(bytes))
     const { added, duplicates } = sessions.importGroups(groups)
+    const addedMacros = macros.importMacros(importedMacros)
 
     const parts = [`Imported ${plural(added, 'session')}`]
+    if (addedMacros) parts.push(`${plural(addedMacros, 'macro')}`)
     if (duplicates) parts.push(`${duplicates} already existed`)
     if (skipped.length) parts.push(`${skipped.length} skipped (${skipped.slice(0, 3).join('; ')}${skipped.length > 3 ? '; …' : ''})`)
-    showMessage(parts.join(' · '), added === 0 && skipped.length > 0)
+    showMessage(parts.join(' · '), added === 0 && addedMacros === 0 && skipped.length > 0)
   } catch (e) {
     showMessage(`Import failed: ${e instanceof Error ? e.message : e}`, true)
   } finally {
@@ -153,8 +157,9 @@ async function exportToFile() {
   ioBusy.value = true
   try {
     const { invoke } = await import('@tauri-apps/api/core')
-    await invoke('export_write_file', { path, contents: exportSessions(sessions.groups) })
-    showMessage(`Exported ${plural(sessions.totalCount, 'session')}. Passwords are not included.`)
+    await invoke('export_write_file', { path, contents: exportSessions(sessions.groups, macros.macros) })
+    const macroNote = macros.macros.length ? ` and ${plural(macros.macros.length, 'macro')}` : ''
+    showMessage(`Exported ${plural(sessions.totalCount, 'session')}${macroNote}. Passwords are not included.`)
   } catch (e) {
     showMessage(`Export failed: ${e instanceof Error ? e.message : e}`, true)
   } finally {
