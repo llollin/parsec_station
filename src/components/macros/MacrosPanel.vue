@@ -42,7 +42,7 @@
 
     <!-- Editor -->
     <Teleport to="body">
-      <div v-if="draft" class="medit-overlay" @click.self="draft = null" @keydown.esc="draft = null">
+      <div v-if="draft" class="medit-overlay" v-on="backdrop" @keydown.esc="draft = null">
         <div class="medit" role="dialog" aria-modal="true">
           <div class="medit__header">{{ draft.id ? t('macros.editMacro') : t('macros.newMacro') }}</div>
           <div class="medit__body">
@@ -84,10 +84,12 @@ import { macroToInput, type Macro } from '@/utils/macros'
 import { hasTerminal, sendToTerminal } from '@/composables/terminalRegistry'
 import { confirmDialog, notify } from '@/utils/dialogs'
 import { useI18n } from 'vue-i18n'
+import { useBackdropClose } from '@/composables/useBackdropClose'
 
 const store = useMacrosStore()
 const tabs = useTabsStore()
 const { t } = useI18n()
+const backdrop = useBackdropClose(() => { draft.value = null })
 
 /** Connected terminal tabs (SSH, Telnet, serial) that can receive input. */
 const targets = computed(() =>

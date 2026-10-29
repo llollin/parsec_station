@@ -135,7 +135,7 @@
     </div>
 
     <!-- Rename dialog -->
-    <div class="ftp-overlay ftp-rename-overlay" v-if="renameTarget" @keydown.stop @click.self="renameTarget = null">
+    <div class="ftp-overlay ftp-rename-overlay" v-if="renameTarget" @keydown.stop v-on="renameBackdrop">
       <div class="rename-box">
         <div class="rename-box__header">{{ t('common.rename') }}</div>
         <input
@@ -170,6 +170,7 @@ import { isEditableTarget } from '@/utils/dom'
 import { confirmDialog, notify } from '@/utils/dialogs'
 import { backendError } from '@/utils/backendError'
 import { useI18n } from 'vue-i18n'
+import { useBackdropClose } from '@/composables/useBackdropClose'
 import { joinPath } from '@/utils/path'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
@@ -188,6 +189,7 @@ import { useSessionsStore } from '@/stores/sessions'
 const props = defineProps<{ tab: Tab }>()
 const tabs     = useTabsStore()
 const { t } = useI18n()
+const renameBackdrop = useBackdropClose(() => { renameTarget.value = null })
 const sessions = useSessionsStore()
 
 const hasTauri = '__TAURI_INTERNALS__' in window

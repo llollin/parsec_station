@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <div class="overlay" @click.self="close" @keydown.esc="close">
+    <div class="overlay" v-on="backdrop" @keydown.esc="close">
       <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div class="dialog__header">
           <div class="dialog__header-icon"><SettingsIcon :size="18" /></div>
@@ -102,6 +102,7 @@
 import { onMounted, onUnmounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
+import { useBackdropClose } from '@/composables/useBackdropClose'
 import { LOCALES } from '@/i18n'
 import { SettingsIcon, XIcon } from 'lucide-vue-next'
 import { useSettingsStore } from '@/stores/settings'
@@ -121,6 +122,7 @@ const FONTS: { label?: string; value: string }[] = [
 const settingsStore = useSettingsStore()
 const { settings: s } = storeToRefs(settingsStore)
 const ui = useUiStore()
+const backdrop = useBackdropClose(close)
 
 function close() {
   ui.showSettings = false

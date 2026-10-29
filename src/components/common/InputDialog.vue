@@ -1,5 +1,5 @@
 <template>
-  <div class="idlg-overlay" @keydown.stop @click.self="$emit('cancel')">
+  <div class="idlg-overlay" @keydown.stop v-on="backdrop">
     <div class="idlg-box">
       <div class="idlg-box__header">{{ title }}</div>
       <input
@@ -22,6 +22,7 @@
 <script setup lang="ts">
 import { ref, onMounted, nextTick } from 'vue'
 import { t } from '@/i18n'
+import { useBackdropClose } from '@/composables/useBackdropClose'
 
 const props = withDefaults(defineProps<{
   title: string
@@ -42,6 +43,8 @@ const emit = defineEmits<{
   submit: [value: string]
   cancel: []
 }>()
+
+const backdrop = useBackdropClose(() => emit('cancel'))
 
 const value   = ref(props.initial)
 const inputEl = ref<HTMLInputElement>()

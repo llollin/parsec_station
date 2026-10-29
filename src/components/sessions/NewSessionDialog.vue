@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <div class="overlay" @click.self="closeDialog">
+    <div class="overlay" v-on="backdrop">
       <div class="dialog" role="dialog" aria-modal="true">
         <!-- Header -->
         <div class="dialog__header">
@@ -361,11 +361,13 @@ import { useSessionsStore } from '@/stores/sessions'
 import { useTabsStore } from '@/stores/tabs'
 import { groupDisplayName } from '@/utils/sessionView'
 import { useI18n } from 'vue-i18n'
+import { useBackdropClose } from '@/composables/useBackdropClose'
 
 const ui = useUiStore()
 const sessions = useSessionsStore()
 const tabs = useTabsStore()
 const { t } = useI18n()
+const backdrop = useBackdropClose(closeDialog)
 
 const isEditMode = computed(() => ui.editSessionId !== null)
 
