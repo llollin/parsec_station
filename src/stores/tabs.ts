@@ -3,6 +3,24 @@ import { ref, computed } from 'vue'
 import type { Tab, Session, SessionType, SessionStatus } from '@/types'
 import { useSessionsStore } from '@/stores/sessions'
 
+/** Connection settings a tab copies from its session (everything but the type, which picks the view). */
+function connectionFields(session: Session) {
+  return {
+    title:         session.name,
+    host:          session.host,
+    port:          session.port,
+    username:      session.username,
+    password:      session.password,
+    keyPath:       session.keyPath,
+    authMode:      session.authMode,
+    rdpOptions:    session.rdpOptions,
+    serialOptions: session.serialOptions,
+    jumpSessionId: session.jumpSessionId,
+    forwards:      session.forwards,
+    ftpOptions:    session.ftpOptions,
+  }
+}
+
 export const useTabsStore = defineStore('tabs', () => {
   const tabs = ref<Tab[]>([])
 
@@ -45,19 +63,8 @@ export const useTabsStore = defineStore('tabs', () => {
     const tab: Tab = {
       id:        `t${Date.now()}`,
       sessionId: session.id,
-      title:     session.name,
       type:      session.type,
-      host:      session.host,
-      port:      session.port,
-      username:  session.username,
-      password:  session.password,
-      keyPath:   session.keyPath,
-      authMode:  session.authMode,
-      rdpOptions: session.rdpOptions,
-      serialOptions: session.serialOptions,
-      jumpSessionId: session.jumpSessionId,
-      forwards: session.forwards,
-      ftpOptions: session.ftpOptions,
+      ...connectionFields(session),
       status:    'connecting',
       isActive:  false,
     }
@@ -87,10 +94,21 @@ export const useTabsStore = defineStore('tabs', () => {
     activate(tab.id)
   }
 
+  /**
+   * Picks up the session's current settings before a (re)connect, so a password
+   * added or a host fixed after a failed attempt is used without reopening the tab.
+   * Quick-connect tabs have no stored session and keep what they were opened with.
+   */
+  function syncFromSession(tabId: string) {
+    const tab = tabs.value.find(t => t.id === tabId)
+    const session = tab && useSessionsStore().allSessions.find(s => s.id === tab.sessionId)
+    if (tab && session) Object.assign(tab, connectionFields(session))
+  }
+
   function setStatus(tabId: string, status: SessionStatus) {
     const tab = tabs.value.find(t => t.id === tabId)
     if (tab) tab.status = status
   }
 
-  return { tabs, activeTab, hasWelcome, activate, activateRelative, close, open, openQuick, setStatus }
+  return { tabs, activeTab, hasWelcome, activate, activateRelative, close, open, openQuick, syncFromSession, setStatus }
 })

@@ -417,6 +417,8 @@ function scheduleReconnect(): boolean {
 
 async function connect() {
   if (!isTauri || !term) return
+  // Edits made to the session since the last attempt (password, host…) apply now
+  tabs.syncFromSession(props.tab.id)
 
   tabs.setStatus(props.tab.id, 'connecting')
   errorMsg.value = ''
@@ -823,7 +825,12 @@ watch(
 .term-xterm {
   position: absolute;
   inset: 0;
-  padding: 4px 0;
+}
+/* Padding goes on xterm's own element: FitAddon subtracts it from the space it
+   fills, but not padding of the container (that would cut off the last row) */
+.term-xterm :deep(.xterm) {
+  height: 100%;
+  padding: 6px 4px 4px 12px;
 }
 .term-xterm--hidden {
   visibility: hidden;

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
 use russh::keys::known_hosts::learn_known_hosts;
 use russh::keys::{check_known_hosts, HashAlg, PrivateKeyWithHashAlg};
-use russh::ChannelMsg;
+use russh::{ChannelMsg, MethodKind};
 use russh_sftp::client::SftpSession;
 use serde::{Deserialize, Serialize};
 use suppaftp::{NativeTlsConnector, NativeTlsFtpStream};
@@ -689,15 +689,14 @@ async fn authenticate(
         let key =
             load_private_key(key_path, config.password.as_deref(), app, tab_id, kbd_state, label)
                 .await?;
-        let key_with_alg = PrivateKeyWithHashAlg::new(Arc::new(key), None);
-        match handle.authenticate_publickey(username, key_with_alg).await? {
-            AuthResult::Success => return Ok(()),
-            _ => anyhow::bail!("Public key authentication failed"),
+        if try_publickey(handle, username, key).await? {
+            return Ok(());
         }
+        anyhow::bail!("Public key authentication failed");
     }
 
-    // Password auth
-    if let Some(ref pwd) = config.password {
+    // Password auth. An empty password means "not saved" (e.g. an imported session).
+    if let Some(pwd) = config.password.as_deref().filter(|p| !p.is_empty()) {
         if matches!(
             handle.authenticate_password(username, pwd).await?,
             AuthResult::Success
@@ -711,8 +710,97 @@ async fn authenticate(
         anyhow::bail!("Authentication failed");
     }
 
-    // No credentials — ask frontend via keyboard-interactive prompts
-    kbd_with_frontend(handle, username, app, tab_id, kbd_state, label).await
+    // No saved credentials. Like OpenSSH: find out what the server accepts, try the
+    // user's default keys, then ask for a password.
+    let methods = match handle.authenticate_none(username).await? {
+        AuthResult::Success => return Ok(()),
+        AuthResult::Failure { remaining_methods, .. } => remaining_methods,
+    };
+    if methods.contains(&MethodKind::PublicKey) && try_default_keys(handle, username).await? {
+        return Ok(());
+    }
+    // Some servers list keyboard-interactive but refuse it straight away — then
+    // fall through to the plain password method
+    if methods.contains(&MethodKind::KeyboardInteractive)
+        && kbd_with_frontend(handle, username, app, tab_id, kbd_state, label).await?
+    {
+        return Ok(());
+    }
+    if methods.contains(&MethodKind::Password) {
+        return password_with_frontend(handle, username, &config.host, app, tab_id, kbd_state, label)
+            .await;
+    }
+    anyhow::bail!("Public key authentication failed")
+}
+
+/// RSA keys need an explicit SHA-2 signature: servers reject the legacy ssh-rsa (SHA-1).
+async fn try_publickey(
+    handle: &mut Handle<ClientHandler>,
+    username: &str,
+    key: russh::keys::PrivateKey,
+) -> anyhow::Result<bool> {
+    let hash = if key.algorithm().is_rsa() {
+        // None from the server = no server-sig-algs extension; SHA-256 works almost everywhere
+        handle.best_supported_rsa_hash().await?.unwrap_or(Some(HashAlg::Sha256))
+    } else {
+        None
+    };
+    let key_with_alg = PrivateKeyWithHashAlg::new(Arc::new(key), hash);
+    Ok(matches!(
+        handle.authenticate_publickey(username, key_with_alg).await?,
+        AuthResult::Success
+    ))
+}
+
+/// Unencrypted keys at OpenSSH's default locations. Encrypted ones are skipped:
+/// asking for the passphrase of a key the user never chose would be confusing.
+async fn try_default_keys(handle: &mut Handle<ClientHandler>, username: &str) -> anyhow::Result<bool> {
+    let Ok(home) = local_home_dir() else { return Ok(false) };
+    for name in ["id_ed25519", "id_ecdsa", "id_rsa"] {
+        let path = std::path::Path::new(&home).join(".ssh").join(name);
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        let Ok(key) = russh::keys::decode_secret_key(&text, None) else { continue };
+        if try_publickey(handle, username, key).await? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+const PASSWORD_ATTEMPTS: usize = 3;
+
+/// For servers that accept only the plain "password" method (keyboard-interactive
+/// disabled), so the prompt has to come from us rather than from the server.
+async fn password_with_frontend(
+    handle: &mut Handle<ClientHandler>,
+    username: &str,
+    host: &str,
+    app: &AppHandle,
+    tab_id: &str,
+    kbd_state: &Arc<Mutex<HashMap<String, oneshot::Sender<Vec<String>>>>>,
+    label: Option<&str>,
+) -> anyhow::Result<()> {
+    for attempt in 0..PASSWORD_ATTEMPTS {
+        let prompt = if attempt == 0 {
+            format!("Password for {username}@{host}:")
+        } else {
+            format!("Wrong password. Password for {username}@{host}:")
+        };
+        let answers =
+            ask_frontend(app, tab_id, kbd_state, vec![KbdPrompt { prompt, echo: false }], label)
+                .await?;
+        let pwd = answers.into_iter().next().unwrap_or_default();
+        if pwd.is_empty() {
+            anyhow::bail!("Password not entered");
+        }
+        if matches!(
+            handle.authenticate_password(username, &pwd).await?,
+            AuthResult::Success
+        ) {
+            return Ok(());
+        }
+    }
+    anyhow::bail!("Authentication failed")
 }
 
 async fn kbd_with_password(
@@ -823,15 +911,19 @@ async fn kbd_with_frontend(
     tab_id: &str,
     kbd_state: &Arc<Mutex<HashMap<String, oneshot::Sender<Vec<String>>>>>,
     label: Option<&str>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<bool> {
+    let mut asked = false;
     let mut resp = handle.authenticate_keyboard_interactive_start(username, None).await?;
     loop {
         match resp {
-            KeyboardInteractiveAuthResponse::Success => return Ok(()),
+            KeyboardInteractiveAuthResponse::Success => return Ok(true),
+            // Refused before asking anything: the method isn't really available
+            KeyboardInteractiveAuthResponse::Failure { .. } if !asked => return Ok(false),
             KeyboardInteractiveAuthResponse::Failure { .. } => {
                 anyhow::bail!("Authentication failed")
             }
             KeyboardInteractiveAuthResponse::InfoRequest { ref prompts, .. } => {
+                asked |= !prompts.is_empty();
                 let prompts = prompts
                     .iter()
                     .map(|p| KbdPrompt { prompt: p.prompt.clone(), echo: p.echo })

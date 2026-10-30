@@ -36,6 +36,9 @@ export const BACKEND_PATTERNS: Pattern[] = [
   { prefix: 'Failed to load key ', re: /^Failed to load key (.+?): (.*)$/s, key: 'backend.keyLoadFailed', params: ['path', 'error'] },
   { prefix: 'Passphrase for key \'', re: /^Passphrase for key '(.*)':$/s, key: 'backend.passphrasePrompt', params: ['file'] },
   { prefix: 'Wrong passphrase. Passphrase for key \'', re: /^Wrong passphrase\. Passphrase for key '(.*)':$/s, key: 'backend.passphraseRetry', params: ['file'] },
+  { prefix: 'Password for ', re: /^Password for (.+):$/s, key: 'backend.passwordPrompt', params: ['addr'] },
+  { prefix: 'Wrong password. Password for ', re: /^Wrong password\. Password for (.+):$/s, key: 'backend.passwordRetry', params: ['addr'] },
+  { prefix: 'Password not entered', re: /^Password not entered$/, key: 'backend.passwordMissing' },
   { prefix: 'Key passphrase not entered', re: /^Key passphrase not entered$/, key: 'backend.passphraseMissing' },
   { prefix: 'Wrong passphrase for key ', re: /^Wrong passphrase for key (.*)$/s, key: 'backend.passphraseWrong', params: ['file'] },
   { prefix: 'Refusing to delete \'', re: /^Refusing to delete '(.*)'$/s, key: 'backend.refuseDelete', params: ['path'] },
@@ -59,13 +62,14 @@ export const BACKEND_PATTERNS: Pattern[] = [
 
 /** Translates one backend message; unknown text comes back unchanged. */
 export function translateBackendMessage(message: string): string {
-  const text = message.trim()
+  // Prompts for a jump host come as "[jump host x] Password for …:"
+  const [, tag = '', text] = /^(\[[^\]]*\] )?([\s\S]*)$/.exec(message.trim())!
   for (const p of BACKEND_PATTERNS) {
     const m = p.re.exec(text)
     if (!m) continue
     const named: Record<string, string> = {}
     p.params?.forEach((name, i) => { named[name] = m[i + 1] })
-    return t(p.key, named)
+    return tag + t(p.key, named)
   }
   return message
 }

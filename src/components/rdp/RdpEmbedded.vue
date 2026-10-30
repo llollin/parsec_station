@@ -162,6 +162,8 @@ function pointerCss(buf: ArrayBuffer, w: number, h: number, hx: number, hy: numb
 
 async function connect(trustFingerprint?: string) {
   if (!isTauri) return
+  // Edits made to the session since the last attempt (password, host…) apply now
+  tabs.syncFromSession(props.tab.id)
   setStatus('connecting')
   errorMsg.value = ''
   endMsg.value = ''

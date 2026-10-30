@@ -299,6 +299,8 @@ function startResize(e: MouseEvent) {
 // ── Connect / disconnect ─────────────────────────────────────────────────────
 
 async function connect() {
+  // Edits made to the session since the last attempt (password, host…) apply now
+  tabs.syncFromSession(props.tab.id)
   if (!hasTauri) {
     tabs.setStatus(props.tab.id, 'connected')
     localPath.value  = '/home/demo'

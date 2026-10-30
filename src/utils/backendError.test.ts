@@ -30,6 +30,9 @@ describe('backendError', () => {
       .toBe('Не удалось подключиться к 10.0.0.1:22: os error 10061')
     expect(backendError('Session ended (exit code 130)')).toBe('Сессия завершена (код выхода 130)')
     expect(backendError("Passphrase for key 'id_ed25519':")).toBe('Пароль ключа «id_ed25519»:')
+    expect(backendError('Password for root@10.0.0.1:')).toBe('Пароль для root@10.0.0.1:')
+    expect(backendError('[jump host bastion] Wrong password. Password for me@bastion:'))
+      .toBe('[jump host bastion] Неверный пароль. Пароль для me@bastion:')
   })
 
   it('passes unknown messages through', () => {

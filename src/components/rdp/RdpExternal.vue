@@ -180,6 +180,8 @@ function stopUptimeTicker() {
 // ── Connect ────────────────────────────────────────────────────────────────
 
 async function connect() {
+  // Edits made to the session since the last attempt (password, host…) apply now
+  tabs.syncFromSession(props.tab.id)
   if (!hasRdp) {
     tabs.setStatus(props.tab.id, 'connecting')
     setTimeout(() => {
