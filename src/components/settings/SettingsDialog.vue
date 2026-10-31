@@ -85,6 +85,11 @@
                 <input v-model="s.serverMonitor" type="checkbox" />
                 {{ t('settings.serverMonitor') }}
               </label>
+              <label class="field check--span2">
+                <span class="field__label">{{ t('settings.x11Display') }}</span>
+                <input v-model.trim="s.x11Display" class="field__input" type="text" spellcheck="false" placeholder="localhost:0" />
+                <span class="field__hint">{{ t('settings.x11DisplayHint') }}</span>
+              </label>
             </div>
           </section>
 

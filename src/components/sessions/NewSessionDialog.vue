@@ -219,6 +219,11 @@
             </div>
             <p v-if="forwards.length" class="fwd-hint">{{ t(FORWARD_HINTS[forwards[forwards.length - 1].kind]) }}</p>
             <button class="fwd-add" @click="addForward"><PlusIcon :size="12" /> {{ t('sessionDialog.fwdAdd') }}</button>
+            <label class="anon-label x11-label">
+              <input v-model="x11Forwarding" type="checkbox" class="anon-checkbox" />
+              {{ t('sessionDialog.x11') }}
+            </label>
+            <p v-if="x11Forwarding" class="fwd-hint">{{ t('sessionDialog.x11Hint', { display: settings.x11Display }) }}</p>
           </div>
 
           <!-- Serial line settings -->
@@ -374,6 +379,7 @@ import { SESSION_DEFAULTS, SERIAL_BAUD_RATES, SESSION_LABELS } from '@/types'
 import { useUiStore } from '@/stores/ui'
 import { useSessionsStore } from '@/stores/sessions'
 import { useTabsStore } from '@/stores/tabs'
+import { useSettingsStore } from '@/stores/settings'
 import { groupDisplayName } from '@/utils/sessionView'
 import { useI18n } from 'vue-i18n'
 import { useBackdropClose } from '@/composables/useBackdropClose'
@@ -426,6 +432,8 @@ const serial = ref(defaultSerial())
 // ── Jump host & port forwarding (SSH) ─────────────────────────────────────
 const jumpSessionId = ref('')
 const forwards = ref<PortForward[]>([])
+const x11Forwarding = ref(false)
+const { settings } = useSettingsStore()
 
 const FORWARD_HINTS = {
   local:   'sessionDialog.fwdHintLocal',
@@ -564,6 +572,7 @@ watch(() => ui.editSessionId, (id) => {
   ftpTls.value = !!s.ftpOptions?.tls
   ftpAcceptInvalid.value = !!s.ftpOptions?.acceptInvalidCerts
   forwards.value = (s.forwards ?? []).map(f => ({ ...f }))
+  x11Forwarding.value = !!s.x11Forwarding
   localCwd.value = s.localOptions?.cwd ?? ''
   if (s.type === 'serial') loadSerialPorts()
   if (s.type === 'local') loadShells()
@@ -648,6 +657,7 @@ function resetForm() {
   serial.value = defaultSerial()
   jumpSessionId.value = ''
   forwards.value = []
+  x11Forwarding.value = false
   ftpTls.value = false
   ftpAcceptInvalid.value = false
   localCwd.value = ''
@@ -670,13 +680,13 @@ function currentRdpOptions(): RdpOptions | undefined {
 
 function saveEdit() {
   if (!canSubmit.value || !ui.editSessionId) return
-  sessions.updateSession(ui.editSessionId, { ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions(), jumpSessionId: currentJump(), forwards: currentForwards(), ftpOptions: currentFtpOptions(), localOptions: currentLocalOptions() })
+  sessions.updateSession(ui.editSessionId, { ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions(), jumpSessionId: currentJump(), forwards: currentForwards(), ftpOptions: currentFtpOptions(), localOptions: currentLocalOptions(), x11Forwarding: form.value.type === 'ssh' && x11Forwarding.value })
   closeDialog()
 }
 
 function saveAndClose() {
   if (!canSubmit.value) return
-  sessions.addSession({ ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions(), jumpSessionId: currentJump(), forwards: currentForwards(), ftpOptions: currentFtpOptions(), localOptions: currentLocalOptions() })
+  sessions.addSession({ ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions(), jumpSessionId: currentJump(), forwards: currentForwards(), ftpOptions: currentFtpOptions(), localOptions: currentLocalOptions(), x11Forwarding: form.value.type === 'ssh' && x11Forwarding.value })
   closeDialog()
   resetForm()
 }
@@ -684,7 +694,7 @@ function saveAndClose() {
 function saveAndConnect() {
   if (!canSubmit.value) return
   const id = `s${Date.now()}`
-  const session = { ...form.value, id, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions(), jumpSessionId: currentJump(), forwards: currentForwards(), ftpOptions: currentFtpOptions(), localOptions: currentLocalOptions(), status: 'idle' as const }
+  const session = { ...form.value, id, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions(), jumpSessionId: currentJump(), forwards: currentForwards(), ftpOptions: currentFtpOptions(), localOptions: currentLocalOptions(), x11Forwarding: form.value.type === 'ssh' && x11Forwarding.value, status: 'idle' as const }
   sessions.addSession(session)
   const stored = sessions.allSessions.find(s => s.id === id) ?? session as any
   tabs.open(stored)
@@ -856,6 +866,7 @@ function saveAndConnect() {
   border-radius: var(--r-xs); color: var(--text-muted);
 }
 .fwd-row__remove:hover { color: var(--color-danger); background: var(--bg-hover); }
+.x11-label { margin-top: 10px; }
 .fwd-hint { margin: 2px 0 8px; font-size: 11px; color: var(--text-muted); }
 .fwd-add {
   display: inline-flex; align-items: center; gap: 5px;

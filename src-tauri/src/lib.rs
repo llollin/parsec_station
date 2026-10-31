@@ -22,6 +22,7 @@ mod keys;
 mod forward;
 mod rdp;
 mod vnc;
+mod x11;
 mod rdp_clipboard;
 mod secrets;
 mod term;
@@ -156,6 +157,9 @@ pub struct SshConfig {
     keepalive_secs: Option<u64>,
     #[serde(default)]
     forwards: Vec<ForwardSpec>,
+    /// X11 forwarding to this local display (e.g. "localhost:0"); None = off
+    #[serde(default)]
+    x11_display: Option<String>,
 }
 
 fn default_cols() -> u32 {
@@ -230,6 +234,7 @@ pub(crate) struct ClientHandler {
     port: u16,
     prompts: Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>,
     remote_forwards: RemoteForwards,
+    x11: x11::X11Slot,
 }
 
 impl ClientHandler {
@@ -240,6 +245,7 @@ impl ClientHandler {
             port,
             prompts: hostkey_state.0.clone(),
             remote_forwards: RemoteForwards::default(),
+            x11: x11::X11Slot::default(),
         }
     }
 }
@@ -272,6 +278,23 @@ impl client::Handler for ClientHandler {
         async move {
             reply.accept().await;
             forward::accept_remote(channel, connected_port, &forwards);
+            Ok(())
+        }
+    }
+
+    /// A program on the server opened a window: relay it to the local X server.
+    fn server_channel_open_x11(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> + Send {
+        let slot = self.x11.clone();
+        async move {
+            reply.accept().await;
+            x11::accept(channel, &slot);
             Ok(())
         }
     }
@@ -470,6 +493,7 @@ struct SshLink {
     /// Must outlive `handle`: the target connection runs inside it
     jump: Option<Handle<ClientHandler>>,
     remote_forwards: RemoteForwards,
+    x11: x11::X11Slot,
 }
 
 async fn open_ssh(
@@ -482,6 +506,7 @@ async fn open_ssh(
     let ssh_cfg = ssh_client_config(config.keepalive_secs);
     let handler = ClientHandler::new(app, &config.host, config.port, hostkey_state);
     let remote_forwards = handler.remote_forwards.clone();
+    let x11 = handler.x11.clone();
     let username = config.username.clone().unwrap_or_else(|| "root".to_string());
 
     let (mut handle, jump) = match &config.jump {
@@ -515,7 +540,7 @@ async fn open_ssh(
     };
 
     authenticate(&mut handle, &username, config, app, tab_id, kbd_state, None).await?;
-    Ok(SshLink { handle, jump, remote_forwards })
+    Ok(SshLink { handle, jump, remote_forwards, x11 })
 }
 
 /// Why an interactive SSH/terminal session ended — `lost` means the connection
@@ -548,7 +573,7 @@ async fn ssh_connect(
         let _ = conn.cmd_tx.send(SshCmd::Disconnect).await;
     }
 
-    let SshLink { handle, jump, remote_forwards } =
+    let SshLink { handle, jump, remote_forwards, x11 } =
         open_ssh(&app, &tab_id, &config, &kbd_state.0, &hostkey_state)
             .await
             .map_err(|e| e.to_string())?;
@@ -561,6 +586,14 @@ async fn ssh_connect(
         .request_pty(false, "xterm-256color", config.cols, config.rows, 0, 0, &[])
         .await
         .map_err(|e| e.to_string())?;
+    if let Some(display) = config.x11_display.as_deref().filter(|d| !d.trim().is_empty()) {
+        let target = x11::X11Target::parse(display)?;
+        channel
+            .request_x11(false, false, x11::AUTH_PROTOCOL, target.cookie_hex(), target.screen)
+            .await
+            .map_err(|e| e.to_string())?;
+        *x11.lock().unwrap_or_else(|e| e.into_inner()) = Some(target);
+    }
     channel.request_shell(false).await.map_err(|e| e.to_string())?;
 
     let handle = Arc::new(handle);

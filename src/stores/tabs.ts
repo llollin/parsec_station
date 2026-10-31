@@ -20,6 +20,7 @@ function connectionFields(session: Session) {
     forwards:      session.forwards,
     ftpOptions:    session.ftpOptions,
     localOptions:  session.localOptions,
+    x11Forwarding: session.x11Forwarding,
   }
 }
 

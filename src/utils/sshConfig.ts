@@ -31,6 +31,8 @@ export function buildSshConfig(tab: Tab, opts: { cols?: number; rows?: number; f
     rows:     opts.rows ?? 24,
     keepaliveSecs: settings.keepaliveSecs,
     forwards: opts.forwards ? (tab.forwards ?? []) : [],
+    // Only the terminal's shell asks for X11 (opts.forwards marks the terminal)
+    x11Display: opts.forwards && tab.x11Forwarding ? settings.x11Display : undefined,
     jump: jumpSession
       ? {
           host:     jumpSession.host,

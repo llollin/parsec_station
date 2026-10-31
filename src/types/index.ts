@@ -76,6 +76,8 @@ export interface Session {
   forwards?: PortForward[]
   ftpOptions?: FtpOptions
   localOptions?: LocalOptions
+  /** SSH: show X11 programs of the server on the local X server */
+  x11Forwarding?: boolean
 }
 
 export interface SessionGroup {
@@ -107,6 +109,7 @@ export interface Tab {
   forwards?: PortForward[]
   ftpOptions?: FtpOptions
   localOptions?: LocalOptions
+  x11Forwarding?: boolean
 }
 
 export const SESSION_DEFAULTS: Record<SessionType, number> = {
