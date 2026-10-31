@@ -1,6 +1,7 @@
 <template>
   <div
     class="fpanel"
+    :style="{ '--col-size': colWidths.size + 'px', '--col-date': colWidths.date + 'px' }"
     :class="{ 'fpanel--active': active, 'fpanel--drop': dropHover }"
     :data-drag-panel="dragId"
     :data-os-drop="osDropId"
@@ -58,10 +59,12 @@
         <span class="fpanel__sort-icon" v-if="sortField === 'name'">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
       </div>
       <div class="fpanel__col fpanel__col--size" @click="toggleSort('size')">
+        <span class="fpanel__col-grip" :title="t('files.resizeColumn')" @click.stop @mousedown.prevent.stop="startColResize('size', $event)" />
         {{ t('common.size') }}
         <span class="fpanel__sort-icon" v-if="sortField === 'size'">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
       </div>
       <div class="fpanel__col fpanel__col--date" @click="toggleSort('date')">
+        <span class="fpanel__col-grip" :title="t('files.resizeColumn')" @click.stop @mousedown.prevent.stop="startColResize('date', $event)" />
         {{ t('common.modified') }}
         <span class="fpanel__sort-icon" v-if="sortField === 'date'">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
       </div>
@@ -148,6 +151,18 @@ interface PanelSlot { acceptFrom?: string; onDrop: (sourceId: string) => void }
 const dragPanels = new Map<string, PanelSlot>()
 /** Panel under the pointer that would accept the current drag */
 const dragHoverPanel = moduleRef<string | null>(null)
+
+/** Size and date column widths, shared by every panel and remembered */
+const COLS_KEY = 'parsec.fileColumns'
+const COL_DEFAULTS = { size: 64, date: 96 }
+const colWidths = moduleRef<{ size: number; date: number }>((() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(COLS_KEY) ?? '{}')
+    return { ...COL_DEFAULTS, ...(saved && typeof saved === 'object' ? saved : {}) }
+  } catch {
+    return { ...COL_DEFAULTS }
+  }
+})())
 </script>
 
 <script setup lang="ts">
@@ -156,6 +171,7 @@ import { useI18n } from 'vue-i18n'
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import ContextMenu, { type MenuItem } from '@/components/common/ContextMenu.vue'
 import { registerOsDrop, osDropHover } from '@/composables/osFileDrop'
+import { parentOf } from '@/utils/path'
 import {
   ArrowUpIcon, RefreshCwIcon, FolderPlusIcon,
   FolderIcon, FileIcon, CornerUpLeftIcon,
@@ -222,14 +238,7 @@ const sortDir   = ref<'asc' | 'desc'>('asc')
 
 const selectedSet = computed(() => selected.value)
 
-const parentPath = computed(() => {
-  const p = props.path.replace(/\\/g, '/')
-  const idx = p.lastIndexOf('/')
-  if (idx <= 0) return null
-  const parent = p.slice(0, idx) || '/'
-  // Windows drive root: e.g., "C:" → stay there
-  return parent === props.path ? null : parent
-})
+const parentPath = computed(() => parentOf(props.path))
 
 const sorted = computed(() => {
   const items = [...props.entries]
@@ -513,6 +522,29 @@ onUnmounted(() => {
   unregisterOsDrop?.()
 })
 
+// ── Column widths ───────────────────────────────────────────────────────────
+
+const COL_MIN = 32
+const COL_MAX = 240
+
+/** The grip sits on the column's left edge: dragging left widens it */
+function startColResize(col: 'size' | 'date', e: MouseEvent) {
+  const startX = e.clientX
+  const startW = colWidths.value[col]
+  const onMove = (ev: MouseEvent) => {
+    colWidths.value = { ...colWidths.value, [col]: Math.max(COL_MIN, Math.min(COL_MAX, startW + startX - ev.clientX)) }
+  }
+  const onUp = () => {
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseup', onUp)
+    document.body.classList.remove('fpanel-col-resizing')
+    try { localStorage.setItem(COLS_KEY, JSON.stringify(colWidths.value)) } catch { /* not remembered */ }
+  }
+  document.body.classList.add('fpanel-col-resizing')
+  window.addEventListener('mousemove', onMove)
+  window.addEventListener('mouseup', onUp)
+}
+
 // ── Sort ────────────────────────────────────────────────────────────────────
 
 function toggleSort(field: SortField) {
@@ -733,8 +765,27 @@ defineExpose({
 .fpanel__col:hover { color: var(--text-secondary); }
 
 .fpanel__col--name { flex: 1; min-width: 0; }
-.fpanel__col--size { width: 64px; flex-shrink: 0; text-align: right; justify-content: flex-end; }
-.fpanel__col--date { width: 96px; flex-shrink: 0; text-align: right; justify-content: flex-end; }
+.fpanel__col--size { width: var(--col-size); flex-shrink: 0; text-align: right; justify-content: flex-end; position: relative; }
+.fpanel__col--date { width: var(--col-date); flex-shrink: 0; text-align: right; justify-content: flex-end; position: relative; }
+
+.fpanel__col-grip {
+  position: absolute;
+  left: -3px;
+  top: -4px;
+  bottom: -4px;
+  width: 7px;
+  cursor: col-resize;
+}
+.fpanel__col-grip::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 6px;
+  bottom: 6px;
+  width: 1px;
+  background: var(--border-default);
+}
+.fpanel__col-grip:hover::after { background: var(--accent-blue); }
 
 .fpanel__sort-icon { font-size: 10px; }
 
@@ -813,7 +864,9 @@ defineExpose({
 }
 
 .fpanel__item-size {
-  width: 64px;
+  width: var(--col-size);
+  overflow: hidden;
+  white-space: nowrap;
   flex-shrink: 0;
   font-size: 11px;
   color: var(--text-muted);
@@ -822,7 +875,9 @@ defineExpose({
 }
 
 .fpanel__item-date {
-  width: 96px;
+  width: var(--col-date);
+  overflow: hidden;
+  text-overflow: ellipsis;
   flex-shrink: 0;
   font-size: 11px;
   color: var(--text-muted);
@@ -869,4 +924,5 @@ defineExpose({
   pointer-events: none;
 }
 body.fpanel-dragging, body.fpanel-dragging * { cursor: copy !important; }
+body.fpanel-col-resizing, body.fpanel-col-resizing * { cursor: col-resize !important; user-select: none; }
 </style>

@@ -79,6 +79,7 @@ const ru: MessageSchema = {
     editorPlaceholder: 'например, C:\\Program Files\\Notepad++\\notepad++.exe',
     browse: 'Обзор…',
     followTerminal: 'Файловый браузер в боковой панели следует за папкой SSH-терминала',
+    autoShowFiles: 'Показывать файлы сервера в боковой панели при подключении SSH-терминала',
     reset: 'Сбросить настройки',
   },
 
@@ -124,7 +125,15 @@ const ru: MessageSchema = {
     disk: 'Заполнение корневой файловой системы',
   },
 
+  mode: {
+    terminal: 'Открыть терминал (SSH)',
+    fileManager: 'Открыть файловый менеджер (SFTP)',
+    openSftp: 'Открыть этот сервер в двухпанельном менеджере (SFTP)',
+    openSsh: 'Открыть терминал на этом сервере (SSH)',
+  },
+
   sidebar: {
+    resize: 'Потяните, чтобы изменить ширину; двойной щелчок — сбросить',
     sortTitle: 'Сортировка: {label}',
     groupTitle: 'Группировка: {label}',
     sortBy: 'Сортировать',
@@ -419,6 +428,7 @@ const ru: MessageSchema = {
     uploadFilesHere: 'Загрузить файлы…',
     uploadFolderHere: 'Загрузить папку…',
     copyPath: 'Копировать путь',
+    resizeColumn: 'Потяните, чтобы изменить ширину колонки',
     showInExplorer: 'Открыть эту папку в проводнике',
     followTerminal: 'Следовать за папкой терминала',
     savedToServer: '{name} сохранён на сервере',

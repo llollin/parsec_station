@@ -21,6 +21,11 @@ function connectionFields(session: Session) {
   }
 }
 
+/** SSH and SFTP reach a server the same way: each can be opened as the other. */
+export function alternateMode(type: SessionType | undefined): SessionType | null {
+  return type === 'ssh' ? 'sftp' : type === 'sftp' ? 'ssh' : null
+}
+
 export const useTabsStore = defineStore('tabs', () => {
   const tabs = ref<Tab[]>([])
 
@@ -54,22 +59,43 @@ export const useTabsStore = defineStore('tabs', () => {
     }
   }
 
-  function open(session: Session) {
-    const existing = tabs.value.find(t => t.sessionId === session.id)
-    if (existing) { activate(existing.id); return }
+  /**
+   * Opens the session in a tab, or switches to its open tab. `as` opens an
+   * SSH session as an SFTP file manager or the other way round — the same
+   * server and credentials, a different view.
+   */
+  function open(session: Session, as: SessionType = session.type): Tab {
+    const existing = tabs.value.find(t => t.sessionId === session.id && t.type === as)
+    if (existing) { activate(existing.id); return existing }
 
     useSessionsStore().touchLastConnected(session.id)
 
     const tab: Tab = {
       id:        `t${Date.now()}`,
       sessionId: session.id,
-      type:      session.type,
+      type:      as,
       ...connectionFields(session),
       status:    'connecting',
       isActive:  false,
     }
     tabs.value.push(tab)
     activate(tab.id)
+    return tabs.value[tabs.value.length - 1]
+  }
+
+  /**
+   * The same server in the other mode: terminal (SSH) ↔ file manager (SFTP).
+   * A password typed in for this tab goes along, so it isn't asked again.
+   */
+  function openAlternate(tabId: string) {
+    const tab = tabs.value.find(t => t.id === tabId)
+    const as = alternateMode(tab?.type)
+    if (!tab || !as) return
+    const session = useSessionsStore().allSessions.find(s => s.id === tab.sessionId)
+    const opened = session
+      ? open(session, as)
+      : (openQuick({ ...tab, name: tab.title, type: as }), tabs.value[tabs.value.length - 1])
+    if (!opened.password && tab.password && tab.authMode !== 'key') opened.password = tab.password
   }
 
   function openQuick(params: {
@@ -115,5 +141,5 @@ export const useTabsStore = defineStore('tabs', () => {
     if (tab) tab.status = status
   }
 
-  return { tabs, activeTab, hasWelcome, activate, activateRelative, close, open, openQuick, syncFromSession, setStatus }
+  return { tabs, activeTab, hasWelcome, activate, activateRelative, close, open, openQuick, openAlternate, syncFromSession, setStatus }
 })

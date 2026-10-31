@@ -23,6 +23,15 @@
         <PlayIcon :size="12" />
       </button>
       <button
+        v-if="altMode"
+        class="session-item__action-btn"
+        :title="altMode === 'sftp' ? t('mode.openSftp') : t('mode.openSsh')"
+        @click.stop="tabs.open(session, altMode)"
+      >
+        <FolderOpenIcon v-if="altMode === 'sftp'" :size="12" />
+        <SquareTerminalIcon v-else :size="12" />
+      </button>
+      <button
         class="session-item__action-btn"
         :title="session.isFavorite ? t('sessionItem.removeFavorite') : t('sessionItem.addFavorite')"
         @click.stop="sessionsStore.toggleFavorite(session.id)"
@@ -45,7 +54,17 @@
       :style="menuStyle"
       @keydown.esc="closeMenu"
     >
-      <button class="ctx-item" @click="onConnect">
+      <template v-if="altMode">
+        <button class="ctx-item" @click="onConnect('ssh')">
+          <SquareTerminalIcon :size="13" class="ctx-item__icon" :class="{ 'ctx-item__icon--green': session.type === 'ssh' }" />
+          {{ t('mode.terminal') }}
+        </button>
+        <button class="ctx-item" @click="onConnect('sftp')">
+          <FolderOpenIcon :size="13" class="ctx-item__icon" :class="{ 'ctx-item__icon--green': session.type === 'sftp' }" />
+          {{ t('mode.fileManager') }}
+        </button>
+      </template>
+      <button v-else class="ctx-item" @click="onConnect()">
         <PlayIcon :size="13" class="ctx-item__icon ctx-item__icon--green" />
         {{ t('common.connect') }}
       </button>
@@ -95,10 +114,12 @@
 
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
-import { PlayIcon, StarIcon, MoreHorizontalIcon, PencilIcon, Trash2Icon, CopyIcon } from 'lucide-vue-next'
-import type { Session } from '@/types'
+import {
+  PlayIcon, StarIcon, MoreHorizontalIcon, PencilIcon, Trash2Icon, CopyIcon, FolderOpenIcon, SquareTerminalIcon,
+} from 'lucide-vue-next'
+import type { Session, SessionType } from '@/types'
 import { SESSION_LABELS } from '@/types'
-import { useTabsStore } from '@/stores/tabs'
+import { useTabsStore, alternateMode } from '@/stores/tabs'
 import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
 import { useI18n } from 'vue-i18n'
@@ -116,7 +137,10 @@ const menuEl = ref<HTMLElement | null>(null)
 const menuPos = ref({ x: 0, y: 0 })
 
 const MENU_W = 200
-const MENU_H = 180
+const MENU_H = 220
+
+/** SSH sessions also open as a file manager and SFTP ones as a terminal */
+const altMode = computed(() => alternateMode(props.session.type))
 
 const menuStyle = computed(() => {
   const vw = window.innerWidth
@@ -146,9 +170,9 @@ function closeMenu() {
   confirmingDelete.value = false
 }
 
-function onConnect() {
+function onConnect(as?: SessionType) {
   closeMenu()
-  tabs.open(props.session)
+  tabs.open(props.session, as)
 }
 
 function onEdit() {

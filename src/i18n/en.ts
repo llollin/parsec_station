@@ -83,6 +83,7 @@ const en = {
     editorPlaceholder: 'e.g. C:\\Program Files\\Notepad++\\notepad++.exe',
     browse: 'Browse…',
     followTerminal: 'Sidebar file browser follows the SSH terminal folder',
+    autoShowFiles: 'Show the server files in the sidebar when an SSH terminal connects',
     reset: 'Reset to defaults',
   },
 
@@ -128,7 +129,15 @@ const en = {
     disk: 'Root filesystem usage',
   },
 
+  mode: {
+    terminal: 'Open terminal (SSH)',
+    fileManager: 'Open file manager (SFTP)',
+    openSftp: 'Open this server in the two-panel file manager (SFTP)',
+    openSsh: 'Open a terminal on this server (SSH)',
+  },
+
   sidebar: {
+    resize: 'Drag to resize, double-click to reset',
     sortTitle: 'Sort: {label}',
     groupTitle: 'Group by: {label}',
     sortBy: 'Sort by',
@@ -424,6 +433,7 @@ const en = {
     uploadFilesHere: 'Upload files…',
     uploadFolderHere: 'Upload a folder…',
     copyPath: 'Copy path',
+    resizeColumn: 'Drag to resize the column',
     showInExplorer: 'Open this folder in the file manager',
     followTerminal: 'Follow the terminal folder',
     savedToServer: '{name} saved to the server',

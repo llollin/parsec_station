@@ -12,6 +12,9 @@
         <span class="sftp-toolbar__host mono">{{ tab.username ? tab.username + '@' : '' }}{{ tab.host }}:{{ tab.port }}</span>
       </div>
       <div class="sftp-toolbar__right">
+        <button class="sftp-tbtn" :title="t('mode.openSsh')" @click="tabs.openAlternate(tab.id)">
+          <SquareTerminalIcon :size="13" />
+        </button>
         <button class="sftp-tbtn" :title="t('common.disconnect')" @click="disconnect">
           <UnplugIcon :size="13" />
         </button>
@@ -213,7 +216,7 @@ import { remoteFs, planUpload, planDownload, type TransferStep } from '@/utils/r
 import { openRemoteFile, openLocalFile, forgetRemoteFiles } from '@/composables/remoteEdit'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import {
-  FolderOpenIcon, FilePenIcon, ExternalLinkIcon, CopyIcon, FolderUpIcon,
+  FolderOpenIcon, FilePenIcon, ExternalLinkIcon, CopyIcon, FolderUpIcon, SquareTerminalIcon,
 } from 'lucide-vue-next'
 import type { Tab } from '@/types'
 import { useTabsStore } from '@/stores/tabs'

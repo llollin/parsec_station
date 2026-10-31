@@ -17,6 +17,10 @@
         </span>
       </div>
       <div class="term-toolbar__right">
+        <button v-if="isSsh" class="term-btn" :title="t('mode.openSftp')" @click="tabs.openAlternate(tab.id)">
+          <FolderOpenIcon :size="13" />
+        </button>
+        <div v-if="isSsh" class="term-toolbar__sep" />
         <button class="term-btn" :title="t('terminal.copy')" @click="copySelection">
           <CopyIcon :size="13" />
         </button>
@@ -180,11 +184,13 @@ import {
   CopyIcon, ClipboardIcon, MinusSquareIcon, PlusSquareIcon,
   UnplugIcon, AlertCircleIcon, RefreshCwIcon, EraserIcon,
   KeyIcon, LogInIcon, SearchIcon, ChevronUpIcon, ChevronDownIcon, XIcon, ArrowLeftRightIcon,
+  FolderOpenIcon,
 } from 'lucide-vue-next'
 import type { Tab } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
 import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
+import { useUiStore } from '@/stores/ui'
 import { buildSshConfig } from '@/utils/sshConfig'
 import { OutputHighlighter } from '@/utils/termHighlight'
 import { registerTerminal } from '@/composables/terminalRegistry'
@@ -196,6 +202,7 @@ const props = defineProps<{ tab: Tab }>()
 const tabs     = useTabsStore()
 const sessions = useSessionsStore()
 const { settings } = useSettingsStore()
+const ui = useUiStore()
 const { t } = useI18n()
 
 const termEl    = ref<HTMLElement>()
@@ -244,6 +251,7 @@ const kbdAnswers = ref<string[]>([])
  * same credentials doesn't ask again. It is never saved to the session.
  */
 let typedPassword: string | null = null
+let shownFiles = false
 
 let term: Terminal | null = null
 let fitAddon: FitAddon | null = null
@@ -475,6 +483,10 @@ async function connect() {
     stopAutoReconnect()
     if (typedPassword && props.tab.authMode !== 'key') props.tab.password = typedPassword
     typedPassword = null
+    // Like MobaXterm: the server's files appear next to a new SSH terminal
+    // (once per tab — reconnects leave the sidebar as the user set it)
+    if (isSsh && !shownFiles && settings.autoShowFiles && props.tab.isActive) ui.showFileBrowser()
+    shownFiles = true
     tabs.setStatus(props.tab.id, 'connected')
     sessions.setSessionStatus(props.tab.sessionId, 'connected')
     await nextTick()

@@ -10,6 +10,18 @@ const TOAST_MS = 3500
 export type ActivityPanel = 'sessions' | 'sftp' | 'macros'
 
 const VIEW_PREFS_KEY = 'parsec.sessionView'
+const SIDEBAR_WIDTH_KEY = 'parsec.sidebarWidth'
+export const SIDEBAR_DEFAULT_WIDTH = 264
+const SIDEBAR_MIN_WIDTH = 200
+
+function loadSidebarWidth(): number {
+  try {
+    const w = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY))
+    return w >= SIDEBAR_MIN_WIDTH ? w : SIDEBAR_DEFAULT_WIDTH
+  } catch {
+    return SIDEBAR_DEFAULT_WIDTH
+  }
+}
 
 function loadViewPrefs(): { sort?: SessionSort; groupBy?: SessionGroupBy; collapsed?: string[] } {
   try {
@@ -25,7 +37,7 @@ export const useUiStore = defineStore('ui', () => {
   const showNewSession = ref(false)
   const showSettings   = ref(false)
   const showFilePanel  = ref(false)
-  const sidebarWidth   = ref(264)
+  const sidebarWidth   = ref(loadSidebarWidth())
   const editSessionId  = ref<string | null>(null)
   const presetType     = ref<SessionType | null>(null)
   const presetGroup    = ref<string | null>(null)
@@ -60,6 +72,21 @@ export const useUiStore = defineStore('ui', () => {
     setTimeout(() => { toasts.value = toasts.value.filter(t => t.id !== id) }, TOAST_MS)
   }
 
+  /** Keeps at least half of the window for the tabs. `persist` = remember it (end of a drag). */
+  function setSidebarWidth(width: number, persist = true) {
+    const max = Math.max(SIDEBAR_MIN_WIDTH, Math.floor(window.innerWidth / 2))
+    sidebarWidth.value = Math.round(Math.max(SIDEBAR_MIN_WIDTH, Math.min(max, width)))
+    if (persist) {
+      try { localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth.value)) } catch { /* not remembered */ }
+    }
+  }
+
+  /** Opens the sidebar on the file browser of the active connection. */
+  function showFileBrowser() {
+    activePanel.value = 'sftp'
+    sidebarOpen.value = true
+  }
+
   function toggleSidebar() { sidebarOpen.value = !sidebarOpen.value }
   function setPanel(p: ActivityPanel) {
     if (activePanel.value === p && sidebarOpen.value) {
@@ -85,6 +112,6 @@ export const useUiStore = defineStore('ui', () => {
     sidebarOpen, activePanel, showNewSession, showSettings, showFilePanel, sidebarWidth, editSessionId, presetType, presetGroup, pendingRenameGroupId,
     sessionSort, sessionGroupBy, collapsedVirtual, toasts,
     toast,
-    toggleSidebar, setPanel, openEditSession, openNewSession, toggleVirtualGroup,
+    toggleSidebar, setPanel, setSidebarWidth, showFileBrowser, openEditSession, openNewSession, toggleVirtualGroup,
   }
 })

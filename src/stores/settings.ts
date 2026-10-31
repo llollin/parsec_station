@@ -27,6 +27,8 @@ export interface AppSettings {
   editorPath: string
   /** The sidebar file browser follows the SSH terminal's current folder */
   followTerminalFolder: boolean
+  /** Opening an SSH terminal switches the sidebar to its files */
+  autoShowFiles: boolean
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -44,6 +46,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   serverMonitor: true,
   editorPath: '',
   followTerminalFolder: true,
+  autoShowFiles: true,
 }
 
 function load(): AppSettings {

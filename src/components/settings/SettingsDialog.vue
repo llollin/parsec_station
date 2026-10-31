@@ -100,6 +100,10 @@
                 <span class="field__hint">{{ t('settings.editorHint') }}</span>
               </label>
               <label class="check check--span2">
+                <input v-model="s.autoShowFiles" type="checkbox" />
+                {{ t('settings.autoShowFiles') }}
+              </label>
+              <label class="check check--span2">
                 <input v-model="s.followTerminalFolder" type="checkbox" />
                 {{ t('settings.followTerminal') }}
               </label>

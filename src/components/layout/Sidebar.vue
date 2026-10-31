@@ -1,5 +1,11 @@
 <template>
   <aside class="sidebar" :style="{ width: ui.sidebarWidth + 'px' }">
+    <div
+      class="sidebar__resizer"
+      :title="t('sidebar.resize')"
+      @mousedown.prevent="startResize"
+      @dblclick="ui.setSidebarWidth(SIDEBAR_DEFAULT_WIDTH)"
+    />
     <!-- Panel header -->
     <div class="sidebar__header">
       <span class="sidebar__title">{{ panelTitle }}</span>
@@ -82,7 +88,7 @@ import {
 import SessionTree from '@/components/sessions/SessionTree.vue'
 import RemoteBrowser from '@/components/sftp/RemoteBrowser.vue'
 import MacrosPanel from '@/components/macros/MacrosPanel.vue'
-import { useUiStore } from '@/stores/ui'
+import { useUiStore, SIDEBAR_DEFAULT_WIDTH } from '@/stores/ui'
 import { useTabsStore } from '@/stores/tabs'
 import { useI18n } from 'vue-i18n'
 import { SORT_OPTIONS, GROUP_OPTIONS, type SessionSort, type SessionGroupBy, type SessionViewLabelKey } from '@/utils/sessionView'
@@ -121,6 +127,22 @@ function pick(value: string) {
   openMenu.value = null
 }
 
+// ── Width ───────────────────────────────────────────────────────────────────
+function startResize(e: MouseEvent) {
+  const startX = e.clientX
+  const startW = ui.sidebarWidth
+  const onMove = (ev: MouseEvent) => ui.setSidebarWidth(startW + ev.clientX - startX, false)
+  const onUp = () => {
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseup', onUp)
+    document.body.classList.remove('sidebar-resizing')
+    ui.setSidebarWidth(ui.sidebarWidth) // remember the final width
+  }
+  document.body.classList.add('sidebar-resizing')
+  window.addEventListener('mousemove', onMove)
+  window.addEventListener('mouseup', onUp)
+}
+
 function closeMenu() { openMenu.value = null }
 onMounted(() => window.addEventListener('click', closeMenu))
 onUnmounted(() => window.removeEventListener('click', closeMenu))
@@ -137,6 +159,18 @@ onUnmounted(() => window.removeEventListener('click', closeMenu))
   position: relative;
   animation: slide-in-left var(--ease-normal);
 }
+
+.sidebar__resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 5px;
+  z-index: 5;
+  cursor: col-resize;
+  transition: background var(--ease-fast);
+}
+.sidebar__resizer:hover { background: var(--accent-blue-dim); }
 
 .sidebar__header {
   display: flex;
@@ -294,4 +328,8 @@ onUnmounted(() => window.removeEventListener('click', closeMenu))
   flex: 1;
   min-height: 0;
 }
+</style>
+
+<style>
+body.sidebar-resizing, body.sidebar-resizing * { cursor: col-resize !important; user-select: none; }
 </style>

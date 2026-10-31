@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { joinPath } from './path'
+import { joinPath, parentOf } from './path'
 
 describe('joinPath', () => {
   it('uses the separator of the base path', () => {
@@ -15,5 +15,19 @@ describe('joinPath', () => {
 
   it('keeps unusual remote folder names', () => {
     expect(joinPath('/install:', 'game.nsz')).toBe('/install:/game.nsz')
+  })
+})
+
+describe('parentOf', () => {
+  it('goes up to the remote root', () => {
+    expect(parentOf('/root')).toBe('/')
+    expect(parentOf('/var/log/')).toBe('/var')
+    expect(parentOf('/')).toBeNull()
+  })
+
+  it('stops at a Windows drive root', () => {
+    expect(parentOf('C:\\Users\\me')).toBe('C:\\Users')
+    expect(parentOf('C:\\Users')).toBe('C:\\')
+    expect(parentOf('C:\\')).toBeNull()
   })
 })
