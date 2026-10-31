@@ -79,6 +79,8 @@ const ru: MessageSchema = {
     editorPlaceholder: 'например, C:\\Program Files\\Notepad++\\notepad++.exe',
     browse: 'Обзор…',
     followTerminal: 'Файловый браузер в боковой панели следует за папкой SSH-терминала',
+    logSessions: 'Записывать вывод каждой терминальной сессии в журнал',
+    logDir: 'Папка журналов',
     autoShowFiles: 'Показывать файлы сервера в боковой панели при подключении SSH-терминала',
     reset: 'Сбросить настройки',
   },
@@ -159,6 +161,13 @@ const ru: MessageSchema = {
     alreadyInstalled: '{name} уже есть в authorized_keys на {host}',
     installFailed: 'Не удалось установить ключ: {error}',
     created: 'Ключ сохранён в {path}',
+  },
+
+  log: {
+    off: 'Записывать сессию в журнал',
+    on: 'Идёт запись в {path} — щелчок останавливает',
+    started: 'Сессия записывается в {path}',
+    failed: 'Журнал сессии: {error}',
   },
 
   app: {

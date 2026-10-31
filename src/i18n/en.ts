@@ -83,6 +83,8 @@ const en = {
     editorPlaceholder: 'e.g. C:\\Program Files\\Notepad++\\notepad++.exe',
     browse: 'Browse…',
     followTerminal: 'Sidebar file browser follows the SSH terminal folder',
+    logSessions: 'Save the output of every terminal session to a log file',
+    logDir: 'Log folder',
     autoShowFiles: 'Show the server files in the sidebar when an SSH terminal connects',
     reset: 'Reset to defaults',
   },
@@ -163,6 +165,13 @@ const en = {
     alreadyInstalled: '{name} is already in authorized_keys on {host}',
     installFailed: 'Could not install the key: {error}',
     created: 'Key saved to {path}',
+  },
+
+  log: {
+    off: 'Record this session to a log file',
+    on: 'Recording to {path} — click to stop',
+    started: 'Recording the session to {path}',
+    failed: 'Session log: {error}',
   },
 
   app: {

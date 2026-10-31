@@ -219,6 +219,50 @@ pub fn unwatch_local_file(path: String, state: State<'_, WatchState>) {
     state.0.lock().unwrap().remove(&path);
 }
 
+// ─── Session logs ─────────────────────────────────────────────────────────────
+
+/// Documents\Parsec\Logs (or ~/Documents/Parsec/Logs)
+#[tauri::command]
+pub fn log_default_dir(app: AppHandle) -> Result<String, String> {
+    use tauri::Manager;
+    let docs = app.path().document_dir().map_err(|e| e.to_string())?;
+    Ok(docs.join("Parsec").join("Logs").to_string_lossy().into_owned())
+}
+
+/// Creates an empty log file `name` in `dir` (a name taken gets " (2)"…) and returns its path.
+#[tauri::command]
+pub fn log_open(dir: String, name: String) -> Result<String, String> {
+    let dir = PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Can't create {}: {e}", dir.display()))?;
+    // Session names may contain characters Windows doesn't allow in file names
+    let safe: String = name
+        .chars()
+        .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
+        .collect();
+    let safe = safe.trim().trim_end_matches('.');
+    for n in 1..1000 {
+        let file = if n == 1 { format!("{safe}.log") } else { format!("{safe} ({n}).log") };
+        let path = dir.join(file);
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(_) => return Ok(path.to_string_lossy().into_owned()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("Can't create {}: {e}", path.display())),
+        }
+    }
+    Err("Too many logs with the same name".into())
+}
+
+#[tauri::command]
+pub async fn log_append(path: String, text: String) -> Result<(), String> {
+    use tokio::io::AsyncWriteExt;
+    let mut file = tokio::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .await
+        .map_err(|e| format!("Can't write {path}: {e}"))?;
+    file.write_all(text.as_bytes()).await.map_err(|e| e.to_string())
+}
+
 // ─── Terminal working directory ───────────────────────────────────────────────
 
 const SHELLS: &str = "bash|zsh|sh|dash|ksh|mksh|ash|fish|tcsh|csh";

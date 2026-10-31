@@ -29,6 +29,10 @@ export interface AppSettings {
   followTerminalFolder: boolean
   /** Opening an SSH terminal switches the sidebar to its files */
   autoShowFiles: boolean
+  /** Save every terminal session's output to a text file */
+  logSessions: boolean
+  /** Folder for session logs; empty = Documents/Parsec/Logs */
+  logDir: string
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -47,6 +51,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   editorPath: '',
   followTerminalFolder: true,
   autoShowFiles: true,
+  logSessions: false,
+  logDir: '',
 }
 
 function load(): AppSettings {

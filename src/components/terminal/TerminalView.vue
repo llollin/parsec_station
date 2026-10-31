@@ -21,6 +21,14 @@
           <FolderOpenIcon :size="13" />
         </button>
         <div v-if="isSsh" class="term-toolbar__sep" />
+        <button
+          class="term-btn"
+          :class="{ 'term-btn--active': log.enabled.value }"
+          :title="log.enabled.value ? t('log.on', { path: log.path.value ?? '' }) : t('log.off')"
+          @click="toggleLog"
+        >
+          <FileTextIcon :size="13" />
+        </button>
         <button class="term-btn" :title="t('terminal.copy')" @click="copySelection">
           <CopyIcon :size="13" />
         </button>
@@ -184,7 +192,7 @@ import {
   CopyIcon, ClipboardIcon, MinusSquareIcon, PlusSquareIcon,
   UnplugIcon, AlertCircleIcon, RefreshCwIcon, EraserIcon,
   KeyIcon, LogInIcon, SearchIcon, ChevronUpIcon, ChevronDownIcon, XIcon, ArrowLeftRightIcon,
-  FolderOpenIcon,
+  FolderOpenIcon, FileTextIcon,
 } from 'lucide-vue-next'
 import type { Tab } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
@@ -194,6 +202,8 @@ import { useUiStore } from '@/stores/ui'
 import { buildSshConfig } from '@/utils/sshConfig'
 import { OutputHighlighter } from '@/utils/termHighlight'
 import { registerTerminal, sendToTerminal } from '@/composables/terminalRegistry'
+import { useSessionLog } from '@/composables/sessionLog'
+import { notify } from '@/utils/dialogs'
 import { isTerminal } from '@/utils/tabKinds'
 import { localEchoFor } from '@/utils/localEcho'
 import { backendError } from '@/utils/backendError'
@@ -257,6 +267,14 @@ const kbdAnswers = ref<string[]>([])
  */
 let typedPassword: string | null = null
 let shownFiles = false
+
+// ── Session log ────────────────────────────────────────────────────────────
+const log = useSessionLog(() => props.tab.title, msg => notify(t('log.failed', { error: msg })))
+
+async function toggleLog() {
+  const path = await log.toggle()
+  if (path) ui.toast(t('log.started', { path }), 'success')
+}
 
 let term: Terminal | null = null
 let fitAddon: FitAddon | null = null
@@ -461,6 +479,7 @@ async function connect() {
     // Full-screen programs (vim, mc, htop) use the alternate screen — leave them be
     const enabled = settings.highlightOutput && term.buffer.active.type === 'normal'
     term.write(highlighter.process(e.payload, enabled))
+    log.write(e.payload)
   })
   unlistenClose = await listen<{ lost: boolean; message?: string | null }>(`${transport.closed}${props.tab.id}`, (e) => {
     cleanupListeners()
@@ -670,6 +689,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  log.close()
   unregisterTerminal?.()
   stopAutoReconnect()
   window.removeEventListener('keydown', onFindHotkey, true)

@@ -100,6 +100,17 @@
                 <span class="field__hint">{{ t('settings.editorHint') }}</span>
               </label>
               <label class="check check--span2">
+                <input v-model="s.logSessions" type="checkbox" />
+                {{ t('settings.logSessions') }}
+              </label>
+              <label class="field check--span2">
+                <span class="field__label">{{ t('settings.logDir') }}</span>
+                <span class="field__row">
+                  <input v-model.trim="s.logDir" class="field__input" type="text" spellcheck="false" :placeholder="defaultLogDir" />
+                  <button class="btn btn--ghost" type="button" @click="browseLogDir">{{ t('settings.browse') }}</button>
+                </span>
+              </label>
+              <label class="check check--span2">
                 <input v-model="s.autoShowFiles" type="checkbox" />
                 {{ t('settings.autoShowFiles') }}
               </label>
@@ -121,7 +132,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useBackdropClose } from '@/composables/useBackdropClose'
@@ -130,6 +141,7 @@ import { SettingsIcon, XIcon } from 'lucide-vue-next'
 import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
+import { logDir } from '@/composables/sessionLog'
 
 const { t } = useI18n()
 
@@ -149,6 +161,16 @@ const backdrop = useBackdropClose(close)
 
 function close() {
   ui.showSettings = false
+}
+
+const defaultLogDir = ref('')
+onMounted(async () => {
+  if ('__TAURI_INTERNALS__' in window) defaultLogDir.value = await logDir().catch(() => '')
+})
+
+async function browseLogDir() {
+  const picked = await openDialog({ directory: true, multiple: false })
+  if (typeof picked === 'string') s.value.logDir = picked
 }
 
 async function browseEditor() {
