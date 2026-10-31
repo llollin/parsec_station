@@ -684,23 +684,27 @@ async fn authenticate(
     label: Option<&str>,
 ) -> anyhow::Result<()> {
     // Key-based auth. In this mode the session's password field holds the key passphrase.
-    if config.auth_mode.as_deref() == Some("key") {
-        let key_path = config
-            .key_path
-            .as_deref()
-            .filter(|p| !p.trim().is_empty())
-            .ok_or_else(|| anyhow::anyhow!("No private key file specified"))?;
-        let key =
-            load_private_key(key_path, config.password.as_deref(), app, tab_id, kbd_state, label)
-                .await?;
-        if try_publickey(handle, username, key).await? {
-            return Ok(());
+    // A key that is missing, unreadable (e.g. PuTTY .ppk) or refused by the server
+    // isn't fatal: like OpenSSH, go on to the other methods and ask for a password.
+    let key_mode = config.auth_mode.as_deref() == Some("key");
+    if key_mode {
+        match config.key_path.as_deref().filter(|p| !p.trim().is_empty()) {
+            Some(key_path) if key_is_usable(key_path) => {
+                let key = load_private_key(key_path, config.password.as_deref(), app, tab_id, kbd_state, label)
+                    .await?;
+                if try_publickey(handle, username, key).await? {
+                    return Ok(());
+                }
+                eprintln!("Key {key_path} was refused, falling back to other methods");
+            }
+            Some(key_path) => eprintln!("Key {key_path} can't be used, falling back to other methods"),
+            None => {}
         }
-        anyhow::bail!("Public key authentication failed");
     }
 
     // Password auth. An empty password means "not saved" (e.g. an imported session).
-    if let Some(pwd) = config.password.as_deref().filter(|p| !p.is_empty()) {
+    // In key mode the field is the passphrase, never sent to the server.
+    if let Some(pwd) = config.password.as_deref().filter(|p| !p.is_empty() && !key_mode) {
         if matches!(
             handle.authenticate_password(username, pwd).await?,
             AuthResult::Success
@@ -736,6 +740,16 @@ async fn authenticate(
             .await;
     }
     anyhow::bail!("Public key authentication failed")
+}
+
+/// The file exists and holds an OpenSSH/PEM key we can load (possibly encrypted).
+fn key_is_usable(path: &str) -> bool {
+    std::fs::read_to_string(path).is_ok_and(|text| {
+        matches!(
+            russh::keys::decode_secret_key(&text, None),
+            Ok(_) | Err(russh::keys::Error::KeyIsEncrypted)
+        )
+    })
 }
 
 /// RSA keys need an explicit SHA-2 signature: servers reject the legacy ssh-rsa (SHA-1).

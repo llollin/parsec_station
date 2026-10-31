@@ -129,6 +129,11 @@ const en = {
     disk: 'Root filesystem usage',
   },
 
+  app: {
+    confirmClose: 'Close Parsec? {n} session is still connected: | Close Parsec? {n} sessions are still connected:',
+    closeAnyway: 'Close',
+  },
+
   mode: {
     terminal: 'Open terminal (SSH)',
     fileManager: 'Open file manager (SFTP)',
@@ -386,7 +391,6 @@ const en = {
     authFailed: 'Authentication failed',
     keyAuthFailed: 'Public key authentication failed',
     authCancelled: 'Authentication cancelled',
-    noKeyFile: 'No private key file specified',
     keyReadFailed: 'Failed to read key {path}: {error}',
     keyLoadFailed: 'Failed to load key {path}: {error}',
     passphrasePrompt: 'Passphrase for key \'{file}\':',

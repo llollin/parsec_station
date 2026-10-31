@@ -31,7 +31,6 @@ export const BACKEND_PATTERNS: Pattern[] = [
   { prefix: 'Authentication failed', re: /^Authentication failed$/, key: 'backend.authFailed' },
   { prefix: 'Public key authentication failed', re: /^Public key authentication failed$/, key: 'backend.keyAuthFailed' },
   { prefix: 'Authentication cancelled', re: /^Authentication cancelled$/, key: 'backend.authCancelled' },
-  { prefix: 'No private key file specified', re: /^No private key file specified$/, key: 'backend.noKeyFile' },
   { prefix: 'Failed to read key ', re: /^Failed to read key (.+?): (.*)$/s, key: 'backend.keyReadFailed', params: ['path', 'error'] },
   { prefix: 'Failed to load key ', re: /^Failed to load key (.+?): (.*)$/s, key: 'backend.keyLoadFailed', params: ['path', 'error'] },
   { prefix: 'Passphrase for key \'', re: /^Passphrase for key '(.*)':$/s, key: 'backend.passphrasePrompt', params: ['file'] },

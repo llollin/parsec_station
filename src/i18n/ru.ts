@@ -125,6 +125,11 @@ const ru: MessageSchema = {
     disk: 'Заполнение корневой файловой системы',
   },
 
+  app: {
+    confirmClose: 'Закрыть Parsec? Активна {n} сессия: | Закрыть Parsec? Активны {n} сессии: | Закрыть Parsec? Активно {n} сессий:',
+    closeAnyway: 'Закрыть',
+  },
+
   mode: {
     terminal: 'Открыть терминал (SSH)',
     fileManager: 'Открыть файловый менеджер (SFTP)',
@@ -381,7 +386,6 @@ const ru: MessageSchema = {
     authFailed: 'Ошибка аутентификации',
     keyAuthFailed: 'Не удалось войти по ключу',
     authCancelled: 'Аутентификация отменена',
-    noKeyFile: 'Не указан файл закрытого ключа',
     keyReadFailed: 'Не удалось прочитать ключ {path}: {error}',
     keyLoadFailed: 'Не удалось загрузить ключ {path}: {error}',
     passphrasePrompt: 'Пароль ключа «{file}»:',
