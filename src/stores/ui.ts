@@ -3,6 +3,10 @@ import { ref, watch } from 'vue'
 import type { SessionType } from '@/types'
 import type { SessionSort, SessionGroupBy } from '@/utils/sessionView'
 
+export interface Toast { id: number; text: string; kind: 'info' | 'success' | 'error' }
+
+const TOAST_MS = 3500
+
 export type ActivityPanel = 'sessions' | 'sftp' | 'macros'
 
 const VIEW_PREFS_KEY = 'parsec.sessionView'
@@ -47,6 +51,15 @@ export const useUiStore = defineStore('ui', () => {
     else collapsedVirtual.value.splice(i, 1)
   }
 
+  // Short non-blocking notices (a file saved back to the server, an upload done)
+  const toasts = ref<Toast[]>([])
+  let toastSeq = 0
+  function toast(text: string, kind: Toast['kind'] = 'info') {
+    const id = ++toastSeq
+    toasts.value.push({ id, text, kind })
+    setTimeout(() => { toasts.value = toasts.value.filter(t => t.id !== id) }, TOAST_MS)
+  }
+
   function toggleSidebar() { sidebarOpen.value = !sidebarOpen.value }
   function setPanel(p: ActivityPanel) {
     if (activePanel.value === p && sidebarOpen.value) {
@@ -70,7 +83,8 @@ export const useUiStore = defineStore('ui', () => {
 
   return {
     sidebarOpen, activePanel, showNewSession, showSettings, showFilePanel, sidebarWidth, editSessionId, presetType, presetGroup, pendingRenameGroupId,
-    sessionSort, sessionGroupBy, collapsedVirtual,
+    sessionSort, sessionGroupBy, collapsedVirtual, toasts,
+    toast,
     toggleSidebar, setPanel, openEditSession, openNewSession, toggleVirtualGroup,
   }
 })

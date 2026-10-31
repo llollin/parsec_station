@@ -2,11 +2,10 @@
   <div
     class="fpanel"
     :class="{ 'fpanel--active': active, 'fpanel--drop': dropHover }"
+    :data-drag-panel="dragId"
+    :data-os-drop="osDropId"
     @mousedown.capture="$emit('focus')"
     @focusin="$emit('focus')"
-    @dragover="onDragOver"
-    @dragleave="dropHover = false"
-    @drop="onDrop"
     @keydown="onKeyDown"
     tabindex="0"
     ref="rootEl"
@@ -29,6 +28,17 @@
 
     <!-- Path bar -->
     <div class="fpanel__path">
+      <select
+        v-if="drives && drives.length > 1"
+        class="fpanel__drive"
+        :value="currentDrive"
+        :title="t('files.drive')"
+        @change="onDriveChange"
+        @click.stop
+      >
+        <option v-if="!currentDrive" value="" disabled>—</option>
+        <option v-for="d in drives" :key="d" :value="d">{{ driveLabel(d) }}</option>
+      </select>
       <input
         class="fpanel__path-input"
         v-model="pathEdit"
@@ -58,7 +68,13 @@
     </div>
 
     <!-- File list -->
-    <div class="fpanel__list" ref="listEl" @contextmenu.prevent>
+    <div
+      class="fpanel__list"
+      ref="listEl"
+      @contextmenu.prevent
+      @mousedown.right="onRightDown"
+      @mousedown.left="onLeftDown"
+    >
       <div v-if="loading" class="fpanel__loading">
         <div class="fpanel__spinner" />
         {{ t('files.loading') }}
@@ -73,15 +89,14 @@
             'fpanel__item--dir': entry.isDir,
             'fpanel__item--selected': selectedSet.has(entry.path),
             'fpanel__item--cursor': cursor === entry.path,
+            'fpanel__item--drop': dropDir === entry.path,
           }"
-          :draggable="!!dragId && entry.name !== '..'"
-          @dragstart="onDragStart(entry, $event)"
-          @dragend="endDrag"
+          :data-path="entry.path"
+          :data-dir-path="entry.isDir && entry.name !== '..' ? entry.path : undefined"
           @click.exact.stop="setCursor(entry, $event)"
           @click.ctrl.stop="toggleSelect(entry)"
           @click.shift.stop="shiftSelect(entry)"
           @dblclick.stop="onDblClick(entry)"
-          @mousedown.right="onRightDown(entry, $event)"
           @mouseenter="onRightEnter(entry)"
         >
           <span class="fpanel__item-icon">
@@ -110,18 +125,37 @@
       </span>
       <span v-else>{{ t('files.items', sorted.length) }}</span>
     </div>
+
+    <ContextMenu
+      v-if="menuState"
+      :items="menuState.items"
+      :x="menuState.x"
+      :y="menuState.y"
+      @close="menuState = null"
+    />
   </div>
 </template>
 
 <script lang="ts">
-/** Panel a drag started from — shared by every FilePanel in the window */
-let dragSource: string | null = null
+import { ref as moduleRef } from 'vue'
+
+/**
+ * Drags between panels, shared by every FilePanel in the window. They are
+ * done with mouse events, not HTML5 drag & drop, which WebView2 doesn't
+ * deliver while native file drops from the OS are enabled.
+ */
+interface PanelSlot { acceptFrom?: string; onDrop: (sourceId: string) => void }
+const dragPanels = new Map<string, PanelSlot>()
+/** Panel under the pointer that would accept the current drag */
+const dragHoverPanel = moduleRef<string | null>(null)
 </script>
 
 <script setup lang="ts">
 import { isEditableTarget } from '@/utils/dom'
 import { useI18n } from 'vue-i18n'
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import ContextMenu, { type MenuItem } from '@/components/common/ContextMenu.vue'
+import { registerOsDrop, osDropHover } from '@/composables/osFileDrop'
 import {
   ArrowUpIcon, RefreshCwIcon, FolderPlusIcon,
   FolderIcon, FileIcon, CornerUpLeftIcon,
@@ -147,6 +181,12 @@ const props = defineProps<{
   dragId?: string
   /** Panels whose rows may be dropped here */
   acceptFrom?: string
+  /** Accepts files dragged in from the OS; unique per panel */
+  osDropId?: string
+  /** Local drive roots for the drive picker (shown when there are several) */
+  drives?: string[]
+  /** Items of the right-click menu: for a row (`entry`) or for the empty space */
+  menu?: (entry: FileEntry | null, selected: FileEntry[]) => MenuItem[]
 }>()
 
 const { t, locale } = useI18n()
@@ -158,6 +198,10 @@ const emit = defineEmits<{
   focus: []
   /** Rows dragged from the `acceptFrom` panel were dropped here */
   drop: [sourceId: string]
+  /** A file was double-clicked or opened with Enter */
+  open: [entry: FileEntry]
+  /** Files from the OS were dropped — on a folder row (`dir`) or elsewhere (null) */
+  osDrop: [paths: string[], dir: string | null]
 }>()
 
 // ── Internal state ──────────────────────────────────────────────────────────
@@ -240,52 +284,123 @@ function navigateUp() {
 }
 
 function onDblClick(entry: FileEntry) {
-  if (entry.isDir) {
-    emit('navigate', entry.path)
-  }
+  if (entry.isDir) emit('navigate', entry.path)
+  else emit('open', entry)
+}
+
+// ── Drives ───────────────────────────────────────────────────────────────────
+
+const driveLabel = (d: string) => d.replace(/[\\/]+$/, '') || d
+
+const currentDrive = computed(() => {
+  const p = props.path.toLowerCase()
+  return props.drives?.find(d => p.startsWith(driveLabel(d).toLowerCase())) ?? ''
+})
+
+function onDriveChange(e: Event) {
+  const drive = (e.target as HTMLSelectElement).value
+  if (drive) emit('navigate', drive)
+}
+
+function entryAt(target: EventTarget | null): FileEntry | null {
+  const path = (target as Element | null)?.closest?.<HTMLElement>('[data-path]')?.dataset.path
+  return path === undefined ? null : sorted.value.find(e => e.path === path) ?? null
 }
 
 // ── Drag & drop between panels ───────────────────────────────────────────────
-// HTML5 drag data can't be read during dragover, so the source panel is kept
-// in module state (all panels live in one window).
 
-const dropHover = ref(false)
+const DRAG_THRESHOLD = 5
 
-function onDragStart(entry: FileEntry, e: DragEvent) {
-  if (!props.dragId || entry.name === '..') return
-  // Dragging an unselected row drags just that row
-  if (!selected.value.has(entry.path)) {
-    selected.value = new Set([entry.path])
-    cursor.value = entry.path
+let pressed: { x: number; y: number; entry: FileEntry } | null = null
+let dragging = false
+let ghost: HTMLElement | null = null
+/** The click that ends a drag must not reset the selection */
+let swallowClick = false
+
+const dropHover = computed(() =>
+  (!!props.dragId && dragHoverPanel.value === props.dragId)
+  || (!!props.osDropId && osDropHover.value?.id === props.osDropId))
+
+/** Folder row the OS files would be dropped into */
+const dropDir = computed(() => {
+  const hover = osDropHover.value
+  if (!props.osDropId || hover?.id !== props.osDropId) return null
+  return hover.el.closest<HTMLElement>('[data-dir-path]')?.dataset.dirPath ?? null
+})
+
+function onLeftDown(e: MouseEvent) {
+  const entry = entryAt(e.target)
+  if (!props.dragId || !entry || entry.name === '..' || e.ctrlKey || e.shiftKey) return
+  pressed = { x: e.clientX, y: e.clientY, entry }
+  window.addEventListener('mousemove', onDragMove)
+  window.addEventListener('mouseup', onDragEnd)
+}
+
+function panelUnder(e: MouseEvent): string | null {
+  const id = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)
+    ?.closest<HTMLElement>('[data-drag-panel]')?.dataset.dragPanel
+  return id && dragPanels.get(id)?.acceptFrom === props.dragId ? id : null
+}
+
+function onDragMove(e: MouseEvent) {
+  if (!pressed) return
+  if (!dragging) {
+    if (Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < DRAG_THRESHOLD) return
+    dragging = true
+    // Dragging an unselected row drags just that row
+    if (!selected.value.has(pressed.entry.path)) {
+      selected.value = new Set([pressed.entry.path])
+      cursor.value = pressed.entry.path
+    }
+    ghost = document.createElement('div')
+    ghost.className = 'fpanel-drag-ghost'
+    const n = selected.value.size
+    ghost.textContent = n === 1 ? pressed.entry.name : t('files.dragCount', { n })
+    document.body.appendChild(ghost)
+    document.body.classList.add('fpanel-dragging')
   }
-  dragSource = props.dragId
-  e.dataTransfer?.setData('text/plain', [...selected.value].join('\n'))
-  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'
+  ghost!.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 8}px)`
+  dragHoverPanel.value = panelUnder(e)
 }
 
-function endDrag() {
-  dragSource = null
+function onDragEnd(e: MouseEvent) {
+  window.removeEventListener('mousemove', onDragMove)
+  window.removeEventListener('mouseup', onDragEnd)
+  const wasDragging = dragging
+  pressed = null
+  dragging = false
+  ghost?.remove()
+  ghost = null
+  document.body.classList.remove('fpanel-dragging')
+  dragHoverPanel.value = null
+  if (!wasDragging) return
+  swallowClick = true
+  setTimeout(() => { swallowClick = false })
+  const target = panelUnder(e)
+  if (target && props.dragId) dragPanels.get(target)?.onDrop(props.dragId)
 }
 
-function onDragOver(e: DragEvent) {
-  if (!props.acceptFrom || dragSource !== props.acceptFrom) return
-  e.preventDefault()
-  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
-  dropHover.value = true
-}
+watch(() => [props.dragId, props.acceptFrom] as const, ([id, accept], old) => {
+  if (old?.[0]) dragPanels.delete(old[0])
+  if (id) dragPanels.set(id, { acceptFrom: accept, onDrop: src => emit('drop', src) })
+}, { immediate: true })
 
-function onDrop(e: DragEvent) {
-  dropHover.value = false
-  if (!props.acceptFrom || dragSource !== props.acceptFrom) return
-  e.preventDefault()
-  const source = dragSource
-  dragSource = null
-  emit('drop', source)
-}
+// ── Files dropped from the OS ─────────────────────────────────────────────────
+
+let unregisterOsDrop: (() => void) | null = null
+watch(() => props.osDropId, (id) => {
+  unregisterOsDrop?.()
+  unregisterOsDrop = id
+    ? registerOsDrop(id, (paths, el) => {
+        emit('osDrop', paths, el.closest<HTMLElement>('[data-dir-path]')?.dataset.dirPath ?? null)
+      })
+    : null
+}, { immediate: true })
 
 // ── Selection ────────────────────────────────────────────────────────────────
 
 function setCursor(entry: FileEntry, e?: MouseEvent) {
+  if (swallowClick) return
   cursor.value = entry.path
   lastClickIdx.value = sorted.value.findIndex(e => e.path === entry.path)
   if (!e?.ctrlKey && !e?.shiftKey) {
@@ -316,27 +431,68 @@ function shiftSelect(entry: FileEntry) {
   cursor.value = entry.path
 }
 
-// ── Right-button selection (mc-style) ─────────────────────────────────────────
+// ── Right button: click = context menu, drag = mc-style selection ─────────────
 
 const rightDragging = ref(false)
 const rightDragMode = ref<'select' | 'deselect'>('select')
+/** Row the right button went down on; selection painting starts once the pointer leaves it */
+let rightStart: FileEntry | null = null
+let rightMoved = false
 
-function onRightDown(entry: FileEntry, e: MouseEvent) {
+function onRightDown(e: MouseEvent) {
   e.preventDefault()
   emit('focus')
-  if (entry.name === '..') return
-  cursor.value = entry.path
-  lastClickIdx.value = sorted.value.findIndex(en => en.path === entry.path)
-  rightDragMode.value = selected.value.has(entry.path) ? 'deselect' : 'select'
-  applyRight(entry)
+  rootEl.value?.focus({ preventScroll: true })
+  const entry = entryAt(e.target)
+  rightStart = entry && entry.name !== '..' ? entry : null
+  rightMoved = false
   rightDragging.value = true
+  if (rightStart) {
+    rightDragMode.value = selected.value.has(rightStart.path) ? 'deselect' : 'select'
+  }
 }
 
 function onRightEnter(entry: FileEntry) {
   if (!rightDragging.value || entry.name === '..') return
+  if (!rightMoved) {
+    if (entry === rightStart) return
+    rightMoved = true
+    if (rightStart) applyRight(rightStart)
+  }
   applyRight(entry)
   cursor.value = entry.path
   lastClickIdx.value = sorted.value.findIndex(en => en.path === entry.path)
+}
+
+function onRightUp(e: MouseEvent) {
+  if (e.button !== 2 || !rightDragging.value) return
+  rightDragging.value = false
+  if (!rightMoved) openMenu(rightStart, e.clientX, e.clientY)
+}
+
+// ── Context menu ──────────────────────────────────────────────────────────────
+
+const menuState = ref<{ items: MenuItem[]; x: number; y: number } | null>(null)
+
+/** Like Explorer: a row outside the selection becomes the selection */
+function openMenu(entry: FileEntry | null, x: number, y: number) {
+  if (!props.menu) return
+  if (entry) {
+    if (!selected.value.has(entry.path)) selected.value = new Set([entry.path])
+    cursor.value = entry.path
+    lastClickIdx.value = sorted.value.findIndex(en => en.path === entry.path)
+  }
+  const sel = sorted.value.filter(e => e.name !== '..' && selected.value.has(e.path))
+  const items = props.menu(entry, entry ? sel : [])
+  if (items.length) menuState.value = { items, x, y }
+}
+
+/** Menu key / Shift+F10: the menu of the row under the cursor */
+function openMenuAtCursor() {
+  const entry = sorted.value.find(en => en.path === cursor.value && en.name !== '..') ?? null
+  const row = listEl.value?.querySelector('.fpanel__item--cursor')?.getBoundingClientRect()
+  const box = row ?? listEl.value?.getBoundingClientRect()
+  if (box) openMenu(entry, box.left + 24, box.top + (row ? row.height : 8))
 }
 
 function applyRight(entry: FileEntry) {
@@ -346,10 +502,16 @@ function applyRight(entry: FileEntry) {
   selected.value = s
 }
 
-function stopRightDrag() { rightDragging.value = false }
-
-onMounted(() => window.addEventListener('mouseup', stopRightDrag))
-onUnmounted(() => window.removeEventListener('mouseup', stopRightDrag))
+onMounted(() => window.addEventListener('mouseup', onRightUp))
+onUnmounted(() => {
+  window.removeEventListener('mouseup', onRightUp)
+  window.removeEventListener('mousemove', onDragMove)
+  window.removeEventListener('mouseup', onDragEnd)
+  ghost?.remove()
+  document.body.classList.remove('fpanel-dragging')
+  if (props.dragId) dragPanels.delete(props.dragId)
+  unregisterOsDrop?.()
+})
 
 // ── Sort ────────────────────────────────────────────────────────────────────
 
@@ -375,7 +537,12 @@ function onKeyDown(e: KeyboardEvent) {
   if (e.key === 'Enter') {
     e.preventDefault()
     const entry = sorted.value.find(en => en.path === cursor.value)
-    if (entry?.isDir) emit('navigate', entry.path)
+    if (entry) onDblClick(entry)
+    return
+  }
+  if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+    e.preventDefault()
+    openMenuAtCursor()
     return
   }
   if (e.key === 'ArrowDown') {
@@ -505,13 +672,29 @@ defineExpose({
 
 /* Path bar */
 .fpanel__path {
+  display: flex;
+  gap: 4px;
   padding: 4px 6px;
   border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
 }
 
+.fpanel__drive {
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 4px;
+  background: var(--bg-app);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-xs);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-family: var(--font-mono);
+}
+.fpanel__drive:focus { border-color: var(--accent-blue); outline: none; }
+
 .fpanel__path-input {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 24px;
   padding: 0 8px;
   background: var(--bg-app);
@@ -603,6 +786,7 @@ defineExpose({
 .fpanel__item--selected { background: var(--bg-active); }
 .fpanel__item--cursor { outline: 1px solid var(--accent-blue-dim); outline-offset: -1px; }
 .fpanel__item--dir .fpanel__item-name { color: var(--accent-blue); }
+.fpanel__item--drop { background: var(--accent-blue-glow); outline: 1px solid var(--accent-blue); outline-offset: -1px; }
 
 .fpanel__item-icon {
   flex-shrink: 0;
@@ -663,4 +847,26 @@ defineExpose({
 .fpanel__list::-webkit-scrollbar { width: 6px; }
 .fpanel__list::-webkit-scrollbar-track { background: transparent; }
 .fpanel__list::-webkit-scrollbar-thumb { background: var(--border-emphasis); border-radius: 3px; }
+</style>
+
+<style>
+/* Lives in <body>, outside the scoped styles */
+.fpanel-drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1000;
+  max-width: 260px;
+  padding: 3px 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent-blue);
+  border-radius: var(--r-xs);
+  font-size: 11px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+body.fpanel-dragging, body.fpanel-dragging * { cursor: copy !important; }
 </style>

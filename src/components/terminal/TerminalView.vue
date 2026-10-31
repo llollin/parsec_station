@@ -238,6 +238,12 @@ const forwardsTitle = computed(() =>
 // Keyboard-interactive state
 const kbdPrompts = ref<{ prompt: string; echo: boolean }[]>([])
 const kbdAnswers = ref<string[]>([])
+/**
+ * Password typed in for this connection (not for a jump host or a key). Kept
+ * in the tab once it works, so the sidebar's file browser connecting with the
+ * same credentials doesn't ask again. It is never saved to the session.
+ */
+let typedPassword: string | null = null
 
 let term: Terminal | null = null
 let fitAddon: FitAddon | null = null
@@ -467,6 +473,8 @@ async function connect() {
     await openConnection()
 
     stopAutoReconnect()
+    if (typedPassword && props.tab.authMode !== 'key') props.tab.password = typedPassword
+    typedPassword = null
     tabs.setStatus(props.tab.id, 'connected')
     sessions.setSessionStatus(props.tab.sessionId, 'connected')
     await nextTick()
@@ -498,6 +506,10 @@ async function reconnect(auto = false) {
 
 async function submitKbd() {
   const answers = [...kbdAnswers.value]
+  const [only] = kbdPrompts.value
+  // "[jump host …] Password…" belongs to the jump host
+  typedPassword = kbdPrompts.value.length === 1 && !only.echo && /password|пароль/i.test(only.prompt) && !only.prompt.startsWith('[')
+    ? answers[0] : null
   kbdPrompts.value = []
   kbdAnswers.value = []
   await invoke('ssh_keyboard_response', { tabId: props.tab.id, answers })

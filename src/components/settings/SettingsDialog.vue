@@ -87,6 +87,24 @@
               </label>
             </div>
           </section>
+
+          <section class="section">
+            <h3 class="section__title">{{ t('settings.files') }}</h3>
+            <div class="grid">
+              <label class="field check--span2">
+                <span class="field__label">{{ t('settings.editor') }}</span>
+                <span class="field__row">
+                  <input v-model.trim="s.editorPath" class="field__input" type="text" spellcheck="false" :placeholder="t('settings.editorPlaceholder')" />
+                  <button class="btn btn--ghost" type="button" @click="browseEditor">{{ t('settings.browse') }}</button>
+                </span>
+                <span class="field__hint">{{ t('settings.editorHint') }}</span>
+              </label>
+              <label class="check check--span2">
+                <input v-model="s.followTerminalFolder" type="checkbox" />
+                {{ t('settings.followTerminal') }}
+              </label>
+            </div>
+          </section>
         </div>
 
         <div class="dialog__footer">
@@ -107,6 +125,7 @@ import { LOCALES } from '@/i18n'
 import { SettingsIcon, XIcon } from 'lucide-vue-next'
 import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
+import { open as openDialog } from '@tauri-apps/plugin-dialog'
 
 const { t } = useI18n()
 
@@ -126,6 +145,14 @@ const backdrop = useBackdropClose(close)
 
 function close() {
   ui.showSettings = false
+}
+
+async function browseEditor() {
+  const picked = await openDialog({
+    multiple: false,
+    filters: navigator.userAgent.includes('Windows') ? [{ name: 'Programs', extensions: ['exe', 'cmd', 'bat'] }] : [],
+  })
+  if (typeof picked === 'string') s.value.editorPath = picked
 }
 
 function onKey(e: KeyboardEvent) {
@@ -203,6 +230,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .field { display: flex; flex-direction: column; gap: 5px; }
 .field__label { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+.field__row { display: flex; gap: 6px; }
+.field__row .field__input { flex: 1; min-width: 0; }
 .field__hint { font-size: 11px; color: var(--text-muted); line-height: 1.4; }
 .field__input {
   height: 32px;

@@ -102,7 +102,12 @@ export const useTabsStore = defineStore('tabs', () => {
   function syncFromSession(tabId: string) {
     const tab = tabs.value.find(t => t.id === tabId)
     const session = tab && useSessionsStore().allSessions.find(s => s.id === tab.sessionId)
-    if (tab && session) Object.assign(tab, connectionFields(session))
+    if (!tab || !session) return
+    // A password typed in at the prompt stays for the tab's other connections
+    // (sidebar files, reconnects) while the session has none saved
+    const typed = tab.password
+    Object.assign(tab, connectionFields(session))
+    if (!tab.password && tab.authMode !== 'key') tab.password = typed
   }
 
   function setStatus(tabId: string, status: SessionStatus) {

@@ -39,6 +39,9 @@
             @focus="activePanel = 'local'"
             :drag-id="`${tab.id}:local`"
             :accept-from="`${tab.id}:remote`"
+            :drives="drives"
+            :menu="localMenu"
+            @open="e => openLocalFile(e.path, 'open').catch(err => notify(backendError(err)))"
             @drop="downloadSelected"
           />
         </div>
@@ -63,6 +66,10 @@
             @focus="activePanel = 'remote'"
             :drag-id="`${tab.id}:remote`"
             :accept-from="`${tab.id}:local`"
+            :os-drop-id="`${tab.id}:remote`"
+            :menu="remoteMenu"
+            @os-drop="(paths, dir) => uploadPaths(paths, dir)"
+            @open="e => openRemoteFile(PROTO, tab.id, e.path, e.name, 'edit')"
             @drop="uploadSelected"
           />
         </div>
@@ -201,6 +208,13 @@ import {
 import FilePanel from './FilePanel.vue'
 import type { FileEntry } from './FilePanel.vue'
 import InputDialog from '@/components/common/InputDialog.vue'
+import type { MenuItem } from '@/components/common/ContextMenu.vue'
+import { remoteFs, planUpload, planDownload, type TransferStep } from '@/utils/remoteFs'
+import { openRemoteFile, openLocalFile, forgetRemoteFiles } from '@/composables/remoteEdit'
+import { open as openDialog } from '@tauri-apps/plugin-dialog'
+import {
+  FolderOpenIcon, FilePenIcon, ExternalLinkIcon, CopyIcon, FolderUpIcon,
+} from 'lucide-vue-next'
 import type { Tab } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
 import { useSessionsStore } from '@/stores/sessions'
@@ -212,6 +226,10 @@ const renameBackdrop = useBackdropClose(() => { renameTarget.value = null })
 const sessions = useSessionsStore()
 
 const hasTauri = '__TAURI_INTERNALS__' in window
+const PROTO = 'sftp' as const
+const fs = remoteFs(PROTO, props.tab.id)
+/** Local drive roots for the drive picker */
+const drives = ref<string[]>([])
 
 // ── Refs ────────────────────────────────────────────────────────────────────
 
@@ -260,20 +278,22 @@ async function cancelTransfer() {
 }
 
 /**
- * Transfers the files one by one. Stops at the first failure or when the user
- * cancels; the partial file of the interrupted transfer is removed by the backend.
+ * Runs the steps one by one (folders are created, files copied). Stops at the
+ * first failure or when the user cancels; the partial file of the interrupted
+ * transfer is removed by the backend.
  */
-async function runQueue(
-  direction: 'upload' | 'download',
-  files: { name: string; path: string; size: number }[],
-  run: (file: { name: string; path: string }) => Promise<unknown>,
-): Promise<'done' | 'cancelled'> {
+async function runQueue(direction: 'upload' | 'download', steps: TransferStep[]): Promise<'done' | 'cancelled'> {
   cancelRequested.value = false
-  for (const [i, file] of files.entries()) {
+  const count = steps.filter(s => !s.isDir).length
+  let index = 0
+  for (const step of steps) {
     if (cancelRequested.value) return 'cancelled'
-    transfer.value = { name: file.name, transferred: 0, total: file.size, direction, index: i + 1, count: files.length }
+    if (!step.isDir) {
+      index++
+      transfer.value = { name: step.name, transferred: 0, total: step.size, direction, index, count }
+    }
     try {
-      await run(file)
+      await step.run()
     } catch (e) {
       if (String(e) === 'Cancelled') return 'cancelled'
       throw e
@@ -473,19 +493,20 @@ async function refreshRemote(): Promise<string | null> {
 // ── File operations ──────────────────────────────────────────────────────────
 
 async function uploadSelected() {
-  if (busy.value) return
-  const files = localPanelRef.value?.getSelected().filter(e => !e.isDir) ?? []
-  if (!files.length) return
+  const paths = localPanelRef.value?.getSelected().map(e => e.path) ?? []
+  if (await uploadPaths(paths, null)) localPanelRef.value?.clearSelection()
+}
+
+/** Uploads local files and folders into `dir` (default: the remote panel's folder). */
+async function uploadPaths(paths: string[], dir: string | null): Promise<boolean> {
+  if (busy.value || !paths.length || !hasTauri) return false
   busy.value = true
   try {
-    const result = await runQueue('upload', files, f => invoke('sftp_upload', {
-      tabId:      props.tab.id,
-      localPath:  f.path,
-      remotePath: joinPath(remotePath.value, f.name),
-    }))
-    if (result === 'done') localPanelRef.value?.clearSelection()
+    const steps = await planUpload(fs, paths, dir ?? remotePath.value)
+    return (await runQueue('upload', steps)) === 'done'
   } catch (e) {
     notify(t('transfer.uploadFailed', { error: backendError(e) }))
+    return false
   } finally {
     busy.value = false
     transfer.value = null
@@ -495,18 +516,19 @@ async function uploadSelected() {
   }
 }
 
+async function pickAndUpload(folders: boolean) {
+  const picked = await openDialog({ multiple: true, directory: folders })
+  if (picked) await uploadPaths(Array.isArray(picked) ? picked : [picked], null)
+}
+
 async function downloadSelected() {
-  if (busy.value) return
-  const files = remotePanelRef.value?.getSelected().filter(e => !e.isDir) ?? []
-  if (!files.length) return
+  if (busy.value || !hasTauri) return
+  const entries = remotePanelRef.value?.getSelected() ?? []
+  if (!entries.length) return
   busy.value = true
   try {
-    const result = await runQueue('download', files, f => invoke('sftp_download', {
-      tabId:      props.tab.id,
-      remotePath: f.path,
-      localPath:  joinPath(localPath.value, f.name),
-    }))
-    if (result === 'done') remotePanelRef.value?.clearSelection()
+    const steps = await planDownload(fs, entries, localPath.value)
+    if ((await runQueue('download', steps)) === 'done') remotePanelRef.value?.clearSelection()
   } catch (e) {
     notify(t('transfer.downloadFailed', { error: backendError(e) }))
   } finally {
@@ -515,6 +537,73 @@ async function downloadSelected() {
     cancelRequested.value = false
     await refreshLocal()
   }
+}
+
+// ── Context menus ────────────────────────────────────────────────────────────
+
+function copyText(text: string) {
+  navigator.clipboard.writeText(text).catch(() => {})
+}
+
+function remoteMenu(entry: FileEntry | null, sel: FileEntry[]): MenuItem[] {
+  const one = sel.length === 1 ? sel[0] : null
+  const items: MenuItem[] = []
+  if (entry) {
+    if (one?.isDir) {
+      items.push({ label: t('files.openFolder'), icon: FolderOpenIcon, action: () => navigateRemote(one.path) })
+    } else if (one) {
+      items.push(
+        { label: t('files.edit'), icon: FilePenIcon, action: () => openRemoteFile(PROTO, props.tab.id, one.path, one.name, 'edit') },
+        { label: t('files.openDefault'), icon: ExternalLinkIcon, action: () => openRemoteFile(PROTO, props.tab.id, one.path, one.name, 'open') },
+      )
+    }
+    items.push(
+      { label: t('files.downloadToLocal'), icon: DownloadIcon, shortcut: 'F5', disabled: busy.value, action: downloadSelected },
+      { separator: true },
+      { label: t('common.rename'), icon: PencilIcon, shortcut: 'F2', disabled: !one, action: renameSelected },
+      { label: t('common.delete'), icon: Trash2Icon, shortcut: 'Del', danger: true, action: deleteSelected },
+      { label: t('files.copyPath'), icon: CopyIcon, action: () => copyText(sel.map(e => e.path).join('\n')) },
+      { separator: true },
+    )
+  }
+  items.push(
+    { label: t('files.uploadFilesHere'), icon: UploadIcon, disabled: busy.value, action: () => pickAndUpload(false) },
+    { label: t('files.uploadFolderHere'), icon: FolderUpIcon, disabled: busy.value, action: () => pickAndUpload(true) },
+    { label: t('transfer.newFolderBtn'), icon: FolderPlusIcon, shortcut: 'F7', action: mkdirRemote },
+    { label: t('common.refresh'), icon: RefreshCwIcon, action: () => refreshRemote() },
+  )
+  return items
+}
+
+function localMenu(entry: FileEntry | null, sel: FileEntry[]): MenuItem[] {
+  const one = sel.length === 1 ? sel[0] : null
+  const open = (path: string, mode: 'edit' | 'open') =>
+    openLocalFile(path, mode).catch(e => notify(backendError(e)))
+  const items: MenuItem[] = []
+  if (entry) {
+    if (one?.isDir) {
+      items.push({ label: t('files.openFolder'), icon: FolderOpenIcon, action: () => navigateLocal(one.path) })
+    } else if (one) {
+      items.push(
+        { label: t('files.openDefault'), icon: ExternalLinkIcon, action: () => open(one.path, 'open') },
+        { label: t('files.edit'), icon: FilePenIcon, action: () => open(one.path, 'edit') },
+      )
+    }
+    items.push(
+      { label: t('files.uploadToServer'), icon: UploadIcon, shortcut: 'F5', disabled: busy.value, action: uploadSelected },
+      { separator: true },
+      { label: t('common.rename'), icon: PencilIcon, shortcut: 'F2', disabled: !one, action: renameSelected },
+      { label: t('common.delete'), icon: Trash2Icon, shortcut: 'Del', danger: true, action: deleteSelected },
+      { label: t('files.copyPath'), icon: CopyIcon, action: () => copyText(sel.map(e => e.path).join('\n')) },
+      { separator: true },
+    )
+  }
+  items.push(
+    { label: t('files.showInExplorer'), icon: FolderOpenIcon, action: () => open(localPath.value, 'open') },
+    { label: t('transfer.newFolderBtn'), icon: FolderPlusIcon, shortcut: 'F7', action: mkdirLocal },
+    { label: t('common.refresh'), icon: RefreshCwIcon, action: () => refreshLocal() },
+  )
+  return items
 }
 
 async function deleteSelected() {
@@ -647,10 +736,14 @@ function mockEntries(): FileEntry[] {
 
 // ── Lifecycle ────────────────────────────────────────────────────────────────
 
-onMounted(connect)
+onMounted(() => {
+  if (hasTauri) invoke<string[]>('local_drives').then(d => { drives.value = d }).catch(() => {})
+  connect()
+})
 
 onUnmounted(() => {
   cleanupListeners()
+  forgetRemoteFiles(props.tab.id)
   if (hasTauri) invoke('sftp_disconnect', { tabId: props.tab.id }).catch(() => {})
 })
 

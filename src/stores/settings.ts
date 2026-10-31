@@ -22,6 +22,11 @@ export interface AppSettings {
   reconnectAttempts: number
   /** CPU / RAM / network / disk of the SSH server in the status bar */
   serverMonitor: boolean
+  /** Files */
+  /** Program for editing remote files; empty = the system's text editor */
+  editorPath: string
+  /** The sidebar file browser follows the SSH terminal's current folder */
+  followTerminalFolder: boolean
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -37,6 +42,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoReconnect: true,
   reconnectAttempts: 10,
   serverMonitor: true,
+  editorPath: '',
+  followTerminalFolder: true,
 }
 
 function load(): AppSettings {

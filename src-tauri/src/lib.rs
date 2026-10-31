@@ -17,6 +17,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
+mod files;
 mod forward;
 mod rdp;
 mod rdp_clipboard;
@@ -551,6 +552,9 @@ async fn ssh_connect(
             .map_err(|e| e.to_string())?;
 
     let mut channel = handle.channel_open_session().await.map_err(|e| e.to_string())?;
+    // Marks the shell's processes so the sidebar can find its working directory
+    // (files::terminal_cwd). Servers that don't accept the variable just ignore it
+    let _ = channel.set_env(false, files::TAB_ENV, tab_id.as_str()).await;
     channel
         .request_pty(false, "xterm-256color", config.cols, config.rows, 0, 0, &[])
         .await
@@ -707,7 +711,8 @@ async fn authenticate(
         if kbd_with_password(handle, username, pwd).await? {
             return Ok(());
         }
-        anyhow::bail!("Authentication failed");
+        // The saved password is outdated (or was typed in for another tab): ask
+        // for it instead of failing, the same way as when none is saved
     }
 
     // No saved credentials. Like OpenSSH: find out what the server accepts, try the
@@ -922,8 +927,13 @@ async fn kbd_with_frontend(
             KeyboardInteractiveAuthResponse::Failure { .. } => {
                 anyhow::bail!("Authentication failed")
             }
+            // OpenSSH with PAM ends a successful exchange with a request that has no
+            // prompts. It needs an empty reply, not a dialog with nothing to fill in
+            KeyboardInteractiveAuthResponse::InfoRequest { ref prompts, .. } if prompts.is_empty() => {
+                resp = handle.authenticate_keyboard_interactive_respond(Vec::new()).await?;
+            }
             KeyboardInteractiveAuthResponse::InfoRequest { ref prompts, .. } => {
-                asked |= !prompts.is_empty();
+                asked = true;
                 let prompts = prompts
                     .iter()
                     .map(|p| KbdPrompt { prompt: p.prompt.clone(), echo: p.echo })
@@ -2057,6 +2067,7 @@ pub fn run() {
         .manage(TermState::default())
         .manage(rdp::RdpSessions::default())
         .manage(TransferCancel::default())
+        .manage(files::WatchState::default())
         .invoke_handler(tauri::generate_handler![
             ssh_connect,
             ssh_hostkey_response,
@@ -2101,6 +2112,14 @@ pub fn run() {
             local_delete_file,
             local_delete_dir,
             local_rename,
+            files::local_drives,
+            files::local_walk,
+            files::edit_temp_path,
+            files::open_local,
+            files::open_in_editor,
+            files::watch_local_file,
+            files::unwatch_local_file,
+            files::terminal_cwd,
             ftp_connect,
             ftp_disconnect,
             ftp_home_dir,

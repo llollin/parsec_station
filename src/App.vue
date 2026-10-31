@@ -3,6 +3,7 @@
   <NewSessionDialog v-if="ui.showNewSession" />
   <SettingsDialog v-if="ui.showSettings" />
   <HostKeyDialog />
+  <Toasts />
 </template>
 
 <script setup lang="ts">
@@ -10,6 +11,7 @@ import { onMounted } from 'vue'
 import AppShell from '@/components/layout/AppShell.vue'
 import NewSessionDialog from '@/components/sessions/NewSessionDialog.vue'
 import HostKeyDialog from '@/components/common/HostKeyDialog.vue'
+import Toasts from '@/components/common/Toasts.vue'
 import SettingsDialog from '@/components/settings/SettingsDialog.vue'
 import { useUiStore } from '@/stores/ui'
 import { useSessionsStore } from '@/stores/sessions'
