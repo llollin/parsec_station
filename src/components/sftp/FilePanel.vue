@@ -107,7 +107,7 @@
             <CornerUpLeftIcon v-else-if="entry.name === '..'" :size="14" />
             <FileIcon v-else :size="14" />
           </span>
-          <span class="fpanel__item-name" :title="entry.name">
+          <span class="fpanel__item-name" :title="entry.permissions != null ? `${entry.name}\n${permString(entry.permissions)}` : entry.name">
             {{ entry.name }}
             <span v-if="entry.isSymlink" class="fpanel__symlink-badge">→</span>
           </span>
@@ -172,6 +172,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import ContextMenu, { type MenuItem } from '@/components/common/ContextMenu.vue'
 import { registerOsDrop, osDropHover } from '@/composables/osFileDrop'
 import { parentOf } from '@/utils/path'
+import { permString } from '@/utils/perms'
 import {
   ArrowUpIcon, RefreshCwIcon, FolderPlusIcon,
   FolderIcon, FileIcon, CornerUpLeftIcon,

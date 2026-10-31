@@ -172,6 +172,19 @@ const ru: MessageSchema = {
     failed: 'Журнал сессии: {error}',
   },
 
+  perms: {
+    menu: 'Права доступа…',
+    title: 'Права доступа',
+    read: 'Чтение',
+    write: 'Запись',
+    exec: 'Выполнение',
+    owner: 'Владелец',
+    group: 'Группа',
+    others: 'Остальные',
+    octal: 'Восьмерично',
+    failed: 'Не удалось изменить права: {error}',
+  },
+
   app: {
     confirmClose: 'Закрыть Parsec? Активна {n} сессия: | Закрыть Parsec? Активны {n} сессии: | Закрыть Parsec? Активно {n} сессий:',
     closeAnyway: 'Закрыть',

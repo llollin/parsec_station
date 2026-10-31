@@ -181,6 +181,14 @@
       </div>
     </div>
 
+    <PermissionsDialog
+      v-if="permsTarget"
+      :names="permsTarget.map(e => e.name).join(', ')"
+      :mode="permsTarget[0].permissions ?? 0o644"
+      @submit="commitPerms"
+      @cancel="permsTarget = null"
+    />
+
     <!-- New folder dialog -->
     <InputDialog
       v-if="folderDialog"
@@ -211,12 +219,13 @@ import {
 import FilePanel from './FilePanel.vue'
 import type { FileEntry } from './FilePanel.vue'
 import InputDialog from '@/components/common/InputDialog.vue'
+import PermissionsDialog from './PermissionsDialog.vue'
 import type { MenuItem } from '@/components/common/ContextMenu.vue'
 import { remoteFs, planUpload, planDownload, type TransferStep } from '@/utils/remoteFs'
 import { openRemoteFile, openLocalFile, forgetRemoteFiles } from '@/composables/remoteEdit'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import {
-  FolderOpenIcon, FilePenIcon, ExternalLinkIcon, CopyIcon, FolderUpIcon, SquareTerminalIcon,
+  FolderOpenIcon, FilePenIcon, ExternalLinkIcon, CopyIcon, FolderUpIcon, SquareTerminalIcon, ShieldIcon,
 } from 'lucide-vue-next'
 import type { Tab } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
@@ -542,6 +551,23 @@ async function downloadSelected() {
   }
 }
 
+
+// ── Permissions (chmod) ──────────────────────────────────────────────────────
+
+const permsTarget = ref<FileEntry[] | null>(null)
+
+async function commitPerms(mode: number) {
+  const targets = permsTarget.value ?? []
+  permsTarget.value = null
+  try {
+    await invoke('sftp_chmod', { tabId: props.tab.id, paths: targets.map(e => e.path), mode })
+  } catch (e) {
+    notify(t('perms.failed', { error: backendError(e) }))
+  } finally {
+    await refreshRemote()
+  }
+}
+
 // ── Context menus ────────────────────────────────────────────────────────────
 
 function copyText(text: string) {
@@ -566,6 +592,7 @@ function remoteMenu(entry: FileEntry | null, sel: FileEntry[]): MenuItem[] {
       { label: t('common.rename'), icon: PencilIcon, shortcut: 'F2', disabled: !one, action: renameSelected },
       { label: t('common.delete'), icon: Trash2Icon, shortcut: 'Del', danger: true, action: deleteSelected },
       { label: t('files.copyPath'), icon: CopyIcon, action: () => copyText(sel.map(e => e.path).join('\n')) },
+      { label: t('perms.menu'), icon: ShieldIcon, action: () => { permsTarget.value = sel } },
       { separator: true },
     )
   }

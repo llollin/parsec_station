@@ -85,6 +85,14 @@
       </template>
     </template>
 
+    <PermissionsDialog
+      v-if="permsTarget"
+      :names="permsTarget.map(e => e.name).join(', ')"
+      :mode="permsTarget[0].permissions ?? 0o644"
+      @submit="commitPerms"
+      @cancel="permsTarget = null"
+    />
+
     <!-- New folder dialog -->
     <InputDialog
       v-if="mkdirOpen"
@@ -129,11 +137,12 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
 import {
   FolderOpenIcon, AlertCircleIcon, DownloadIcon, UploadIcon, PencilIcon, Trash2Icon,
-  FolderSyncIcon, XIcon, FilePenIcon, ExternalLinkIcon, CopyIcon, FolderUpIcon, FolderPlusIcon, RefreshCwIcon,
+  FolderSyncIcon, XIcon, FilePenIcon, ExternalLinkIcon, CopyIcon, FolderUpIcon, FolderPlusIcon, RefreshCwIcon, ShieldIcon,
 } from 'lucide-vue-next'
 import FilePanel from './FilePanel.vue'
 import type { FileEntry } from './FilePanel.vue'
 import InputDialog from '@/components/common/InputDialog.vue'
+import PermissionsDialog from './PermissionsDialog.vue'
 import type { MenuItem } from '@/components/common/ContextMenu.vue'
 import { useTabsStore } from '@/stores/tabs'
 import { useSettingsStore } from '@/stores/settings'
@@ -407,6 +416,23 @@ async function deleteSelected() {
   }
 }
 
+
+// ── Permissions (chmod) ──────────────────────────────────────────────────────
+
+const permsTarget = ref<FileEntry[] | null>(null)
+
+async function commitPerms(mode: number) {
+  const targets = permsTarget.value ?? []
+  permsTarget.value = null
+  try {
+    await invoke('sftp_chmod', { tabId: source.value?.sessionId, paths: targets.map(e => e.path), mode })
+  } catch (e) {
+    notify(t('perms.failed', { error: backendError(e) }))
+  } finally {
+    await list()
+  }
+}
+
 function remoteMenu(entry: FileEntry | null, sel: FileEntry[]): MenuItem[] {
   const s = source.value
   if (!s) return []
@@ -427,6 +453,7 @@ function remoteMenu(entry: FileEntry | null, sel: FileEntry[]): MenuItem[] {
       { label: t('common.rename'), icon: PencilIcon, disabled: !one, action: renameSelected },
       { label: t('common.delete'), icon: Trash2Icon, danger: true, action: deleteSelected },
       { label: t('files.copyPath'), icon: CopyIcon, action: () => navigator.clipboard.writeText(sel.map(e => e.path).join('\n')).catch(() => {}) },
+      ...(s.proto === 'sftp' ? [{ label: t('perms.menu'), icon: ShieldIcon, action: () => { permsTarget.value = sel } }] : []),
       { separator: true },
     )
   }

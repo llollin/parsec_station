@@ -1457,6 +1457,22 @@ async fn sftp_mkdir(
     sftp.create_dir(&path).await.map_err(|e| e.to_string())
 }
 
+/// Sets the permission bits (e.g. 0o644) of each path; the file type bits are left alone.
+#[tauri::command]
+async fn sftp_chmod(
+    tab_id: String,
+    paths: Vec<String>,
+    mode: u32,
+    sftp_state: State<'_, SftpState>,
+) -> Result<(), String> {
+    let sftp = get_sftp(&sftp_state, &tab_id).await?;
+    for path in paths {
+        let attrs = russh_sftp::protocol::FileAttributes { permissions: Some(mode & 0o7777), ..russh_sftp::protocol::FileAttributes::empty() };
+        sftp.set_metadata(path.as_str(), attrs).await.map_err(|e| format!("{path}: {e}"))?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn sftp_disconnect(
     tab_id: String,
@@ -2162,6 +2178,7 @@ pub fn run() {
             sftp_delete,
             sftp_rename,
             sftp_mkdir,
+            sftp_chmod,
             sftp_disconnect,
             local_list_dir,
             local_home_dir,

@@ -176,6 +176,19 @@ const en = {
     failed: 'Session log: {error}',
   },
 
+  perms: {
+    menu: 'Permissions…',
+    title: 'Permissions',
+    read: 'Read',
+    write: 'Write',
+    exec: 'Execute',
+    owner: 'Owner',
+    group: 'Group',
+    others: 'Others',
+    octal: 'Octal',
+    failed: 'Could not change permissions: {error}',
+  },
+
   app: {
     confirmClose: 'Close Parsec? {n} session is still connected: | Close Parsec? {n} sessions are still connected:',
     closeAnyway: 'Close',
