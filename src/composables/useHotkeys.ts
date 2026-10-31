@@ -71,7 +71,7 @@ export function useHotkeys() {
     }
 
     if (!e.shiftKey && isTypingTarget(e.target)) return
-    if (ui.showNewSession || ui.showSettings) return // a modal dialog owns the keyboard
+    if (ui.showNewSession || ui.showSettings || ui.showKeys) return // a modal dialog owns the keyboard
 
     // e.code is the physical key: e.key would be 'и' for Ctrl+B in a Russian layout
     const action: Record<string, () => void> = {

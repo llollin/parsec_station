@@ -2,6 +2,7 @@
   <AppShell />
   <NewSessionDialog v-if="ui.showNewSession" />
   <SettingsDialog v-if="ui.showSettings" />
+  <KeysDialog v-if="ui.showKeys" />
   <HostKeyDialog />
   <Toasts />
 </template>
@@ -12,6 +13,7 @@ import AppShell from '@/components/layout/AppShell.vue'
 import NewSessionDialog from '@/components/sessions/NewSessionDialog.vue'
 import HostKeyDialog from '@/components/common/HostKeyDialog.vue'
 import Toasts from '@/components/common/Toasts.vue'
+import KeysDialog from '@/components/keys/KeysDialog.vue'
 import SettingsDialog from '@/components/settings/SettingsDialog.vue'
 import { useUiStore } from '@/stores/ui'
 import { useSessionsStore } from '@/stores/sessions'

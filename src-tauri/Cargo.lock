@@ -4169,6 +4169,7 @@ dependencies = [
  "keyring",
  "native-tls",
  "portable-pty",
+ "rand 0.10.1",
  "russh",
  "russh-sftp",
  "serde",

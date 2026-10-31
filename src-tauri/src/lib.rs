@@ -18,6 +18,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
 mod files;
+mod keys;
 mod forward;
 mod rdp;
 mod vnc;
@@ -2143,6 +2144,10 @@ pub fn run() {
             files::watch_local_file,
             files::unwatch_local_file,
             files::terminal_cwd,
+            keys::ssh_keys_list,
+            keys::ssh_keygen,
+            keys::ssh_install_key,
+            keys::local_identity,
             ftp_connect,
             ftp_disconnect,
             ftp_home_dir,
