@@ -33,7 +33,7 @@
                   <component :is="st.icon" :size="18" />
                 </div>
                 <span class="type-card__label">{{ st.label }}</span>
-                <span class="type-card__port">{{ st.type === 'serial' ? 'COM' : ':' + SESSION_DEFAULTS[st.type] }}</span>
+                <span class="type-card__port">{{ st.type === 'serial' ? 'COM' : st.type === 'local' ? 'PTY' : ':' + SESSION_DEFAULTS[st.type] }}</span>
               </button>
             </div>
           </div>
@@ -66,6 +66,24 @@
                 <datalist id="baud-rate-list">
                   <option v-for="b in SERIAL_BAUD_RATES" :key="b" :value="b" />
                 </datalist>
+              </div>
+            </template>
+
+            <template v-else-if="isLocal">
+              <div class="field field--span2">
+                <label class="field__label">{{ t('sessionDialog.shell') }} <span class="field__required">*</span> <span class="field__hint">{{ t('sessionDialog.shellHint') }}</span></label>
+                <select v-if="localShellList.length" class="field__input" :value="shellChoice" @change="pickShell(($event.target as HTMLSelectElement).value)">
+                  <option v-for="sh in localShellList" :key="sh.command" :value="sh.command">{{ sh.label }}</option>
+                  <option value="">{{ t('sessionDialog.customShell') }}</option>
+                </select>
+                <input v-if="!shellChoice" v-model="form.host" class="field__input mono" spellcheck="false" placeholder="pwsh.exe -NoLogo" />
+              </div>
+              <div class="field field--span2">
+                <label class="field__label">{{ t('sessionDialog.startFolder') }} <span class="field__hint">{{ t('sessionDialog.startFolderHint') }}</span></label>
+                <div class="file-input">
+                  <input v-model="localCwd" class="field__input mono" spellcheck="false" />
+                  <button class="file-input__browse" @click="browseFolder"><FolderOpenIcon :size="12" /></button>
+                </div>
               </div>
             </template>
 
@@ -349,9 +367,9 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import {
   XIcon, PlusCircleIcon, ZapIcon, PencilIcon as EditIcon,
-  TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, GlobeIcon, RefreshCwIcon, PlusIcon,
+  TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, GlobeIcon, RefreshCwIcon, PlusIcon, SquareTerminalIcon,
 } from 'lucide-vue-next'
-import type { SessionType, SessionGroup, RdpOptions, SerialOptions, PortForward } from '@/types'
+import type { SessionType, SessionGroup, RdpOptions, SerialOptions, PortForward, LocalOptions } from '@/types'
 import { SESSION_DEFAULTS, SERIAL_BAUD_RATES, SESSION_LABELS } from '@/types'
 import { useUiStore } from '@/stores/ui'
 import { useSessionsStore } from '@/stores/sessions'
@@ -359,6 +377,7 @@ import { useTabsStore } from '@/stores/tabs'
 import { groupDisplayName } from '@/utils/sessionView'
 import { useI18n } from 'vue-i18n'
 import { useBackdropClose } from '@/composables/useBackdropClose'
+import { localShells, type LocalShell } from '@/composables/localShell'
 
 const ui = useUiStore()
 const sessions = useSessionsStore()
@@ -466,8 +485,42 @@ const form = ref({
 })
 
 const isSerial    = computed(() => form.value.type === 'serial')
-// Telnet logs in inside the terminal; serial and VNC have no user name
-const hasUsername = computed(() => !['telnet', 'serial', 'vnc'].includes(form.value.type))
+const isLocal     = computed(() => form.value.type === 'local')
+// Telnet logs in inside the terminal; serial, VNC and local shells have no user name
+const hasUsername = computed(() => !['telnet', 'serial', 'vnc', 'local'].includes(form.value.type))
+
+// ── Local shell ─────────────────────────────────────────────────────────────
+const localShellList = ref<LocalShell[]>([])
+const localCwd = ref('')
+/** The detected shell the command line matches, or '' for a custom command */
+const shellChoice = ref('')
+
+async function loadShells() {
+  try {
+    localShellList.value = await localShells()
+  } catch { /* the command line can still be typed in */ }
+  if (!form.value.host && localShellList.value.length) pickShell(localShellList.value[0].command)
+  else shellChoice.value = localShellList.value.some(s => s.command === form.value.host) ? form.value.host : ''
+}
+
+function pickShell(command: string) {
+  shellChoice.value = command
+  if (!command) return
+  form.value.host = command
+  const label = localShellList.value.find(s => s.command === command)?.label
+  if (label && (!form.value.name || localShellList.value.some(s => s.label === form.value.name))) form.value.name = label
+}
+
+async function browseFolder() {
+  if (!('__TAURI_INTERNALS__' in window)) return
+  const { open } = await import('@tauri-apps/plugin-dialog')
+  const dir = await open({ directory: true, multiple: false })
+  if (typeof dir === 'string') localCwd.value = dir
+}
+
+function currentLocalOptions(): LocalOptions | undefined {
+  return form.value.type === 'local' ? { cwd: localCwd.value.trim() || undefined } : undefined
+}
 
 const serialPlaceholder = computed(() =>
   serialPorts.value[0]?.name ?? (navigator.userAgent.includes('Windows') ? 'COM3' : '/dev/ttyUSB0'))
@@ -511,7 +564,9 @@ watch(() => ui.editSessionId, (id) => {
   ftpTls.value = !!s.ftpOptions?.tls
   ftpAcceptInvalid.value = !!s.ftpOptions?.acceptInvalidCerts
   forwards.value = (s.forwards ?? []).map(f => ({ ...f }))
+  localCwd.value = s.localOptions?.cwd ?? ''
   if (s.type === 'serial') loadSerialPorts()
+  if (s.type === 'local') loadShells()
 }, { immediate: true })
 
 onMounted(() => {
@@ -529,16 +584,19 @@ const sessionTypes = [
   { type: 'ftp' as SessionType,    label: 'FTP',    icon: GlobeIcon      },
   { type: 'telnet' as SessionType, label: 'Telnet', icon: RadioIcon      },
   { type: 'serial' as SessionType, label: SESSION_LABELS.serial, icon: RadioIcon },
+  { type: 'local' as SessionType,  label: SESSION_LABELS.local, icon: SquareTerminalIcon },
 ]
 
 function selectType(type: SessionType) {
-  const wasSerial = form.value.type === 'serial'
+  const kind = (t: SessionType) => (t === 'serial' || t === 'local' ? t : 'host')
+  const wasKind = kind(form.value.type)
   form.value.type = type
   form.value.port = SESSION_DEFAULTS[type]
-  // A COM port name is not a host and vice versa
-  if (wasSerial !== (type === 'serial')) form.value.host = ''
+  // A COM port name or a shell command is not a host and vice versa
+  if (wasKind !== kind(type)) form.value.host = ''
   if (!hasUsername.value) form.value.username = ''
   if (type === 'serial') loadSerialPorts()
+  if (type === 'local') loadShells()
   if (type === 'ftp' && ftpAnonymous.value) {
     form.value.username = 'anonymous'
     form.value.password = ''
@@ -592,6 +650,7 @@ function resetForm() {
   forwards.value = []
   ftpTls.value = false
   ftpAcceptInvalid.value = false
+  localCwd.value = ''
 }
 
 function currentSerialOptions(): SerialOptions | undefined {
@@ -611,13 +670,13 @@ function currentRdpOptions(): RdpOptions | undefined {
 
 function saveEdit() {
   if (!canSubmit.value || !ui.editSessionId) return
-  sessions.updateSession(ui.editSessionId, { ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions(), jumpSessionId: currentJump(), forwards: currentForwards(), ftpOptions: currentFtpOptions() })
+  sessions.updateSession(ui.editSessionId, { ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions(), jumpSessionId: currentJump(), forwards: currentForwards(), ftpOptions: currentFtpOptions(), localOptions: currentLocalOptions() })
   closeDialog()
 }
 
 function saveAndClose() {
   if (!canSubmit.value) return
-  sessions.addSession({ ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions(), jumpSessionId: currentJump(), forwards: currentForwards(), ftpOptions: currentFtpOptions() })
+  sessions.addSession({ ...form.value, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions(), jumpSessionId: currentJump(), forwards: currentForwards(), ftpOptions: currentFtpOptions(), localOptions: currentLocalOptions() })
   closeDialog()
   resetForm()
 }
@@ -625,7 +684,7 @@ function saveAndClose() {
 function saveAndConnect() {
   if (!canSubmit.value) return
   const id = `s${Date.now()}`
-  const session = { ...form.value, id, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions(), jumpSessionId: currentJump(), forwards: currentForwards(), ftpOptions: currentFtpOptions(), status: 'idle' as const }
+  const session = { ...form.value, id, authMode: authMode.value, rdpOptions: currentRdpOptions(), serialOptions: currentSerialOptions(), jumpSessionId: currentJump(), forwards: currentForwards(), ftpOptions: currentFtpOptions(), localOptions: currentLocalOptions(), status: 'idle' as const }
   sessions.addSession(session)
   const stored = sessions.allSessions.find(s => s.id === id) ?? session as any
   tabs.open(stored)
@@ -758,6 +817,8 @@ function saveAndConnect() {
 .icon--ftp    { background: var(--type-ftp-bg);  color: var(--type-ftp-text); }
 .icon--telnet { background: var(--type-tel-bg);  color: var(--type-tel-text); }
 .icon--serial { background: var(--type-ser-bg);  color: var(--type-ser-text); }
+.icon--local  { background: var(--type-local-bg); color: var(--type-local-text); }
+.mono { font-family: var(--font-mono); }
 
 .type-card__label { font-size: 11px; font-weight: 600; color: var(--text-primary); }
 .type-card__port  { font-size: 10px; color: var(--text-muted); font-family: var(--font-mono); }

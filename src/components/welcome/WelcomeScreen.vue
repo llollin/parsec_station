@@ -25,7 +25,8 @@
             :key="ct.type"
             class="qc-tile"
             :class="`qc-tile--${ct.type}`"
-            @click="ui.openNewSession(ct.type)"
+            :title="ct.type === 'local' ? t('tabBar.localTerminal') : undefined"
+            @click="ct.type === 'local' ? openLocalTerminal() : ui.openNewSession(ct.type)"
           >
             <component :is="ct.icon" :size="18" />
             <span class="qc-tile__label">{{ ct.label }}</span>
@@ -107,9 +108,10 @@
 import { ref, computed } from 'vue'
 import {
   ZapIcon, ClockIcon, KeyboardIcon,
-  TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, GlobeIcon,
+  TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, GlobeIcon, SquareTerminalIcon,
   StarIcon, ServerIcon, PlusIcon, ChevronUpIcon, ChevronDownIcon,
 } from 'lucide-vue-next'
+import { openLocalTerminal } from '@/composables/localShell'
 import type { SessionType } from '@/types'
 import { SESSION_LABELS } from '@/types'
 import { useSessionsStore } from '@/stores/sessions'
@@ -134,6 +136,7 @@ const connectTypes = [
   { type: 'ftp'    as SessionType, label: 'FTP',    icon: GlobeIcon      },
   { type: 'telnet' as SessionType, label: 'Telnet', icon: RadioIcon      },
   { type: 'serial' as SessionType, label: SESSION_LABELS.serial, icon: RadioIcon },
+  { type: 'local'  as SessionType, label: SESSION_LABELS.local, icon: SquareTerminalIcon },
 ]
 
 // ── Recent sessions ────────────────────────────────────────────────────
@@ -179,7 +182,7 @@ function timeAgo(iso: string): string {
 function typeIcon(type: SessionType) {
   const map: Record<string, any> = {
     ssh: TerminalIcon, rdp: MonitorIcon, vnc: MonitorIcon,
-    sftp: FolderOpenIcon, ftp: GlobeIcon, telnet: RadioIcon, serial: RadioIcon,
+    sftp: FolderOpenIcon, ftp: GlobeIcon, telnet: RadioIcon, serial: RadioIcon, local: SquareTerminalIcon,
   }
   return map[type] ?? TerminalIcon
 }
@@ -309,6 +312,7 @@ const shortcuts = HOTKEYS
 .qc-tile--vnc:hover    { border-color: var(--type-vnc-text);  color: var(--type-vnc-text);  background: var(--type-vnc-bg);  }
 .qc-tile--sftp:hover   { border-color: var(--type-sftp-text); color: var(--type-sftp-text); background: var(--type-sftp-bg); }
 .qc-tile--ftp:hover    { border-color: var(--type-ftp-text);  color: var(--type-ftp-text);  background: var(--type-ftp-bg);  }
+.qc-tile--local:hover  { border-color: var(--type-local-text); color: var(--type-local-text); background: var(--type-local-bg); }
 .qc-tile--telnet:hover { border-color: var(--type-tel-text);  color: var(--type-tel-text);  background: var(--type-tel-bg);  }
 .qc-tile--serial:hover { border-color: var(--type-ser-text);  color: var(--type-ser-text);  background: var(--type-ser-bg);  }
 
@@ -496,6 +500,7 @@ kbd {
 .type-icon--ftp    { background: var(--type-ftp-bg);  color: var(--type-ftp-text); }
 .type-icon--telnet { background: var(--type-tel-bg);  color: var(--type-tel-text); }
 .type-icon--serial { background: var(--type-ser-bg);  color: var(--type-ser-text); }
+.type-icon--local { background: var(--type-local-bg); color: var(--type-local-text); }
 
 .type--ssh    { background: var(--type-ssh-bg);  color: var(--type-ssh-text); }
 .type--rdp    { background: var(--type-rdp-bg);  color: var(--type-rdp-text); }
@@ -504,6 +509,7 @@ kbd {
 .type--ftp    { background: var(--type-ftp-bg);  color: var(--type-ftp-text); }
 .type--telnet { background: var(--type-tel-bg);  color: var(--type-tel-text); }
 .type--serial { background: var(--type-ser-bg);  color: var(--type-ser-text); }
+.type--local { background: var(--type-local-bg); color: var(--type-local-text); }
 
 .dot--connected   { background: var(--status-connected); box-shadow: 0 0 5px var(--status-connected); }
 .dot--connecting  { background: var(--status-connecting); animation: pulse-dot 1.4s infinite; }

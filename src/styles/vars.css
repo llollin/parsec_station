@@ -45,6 +45,8 @@
   --type-tel-text:  #d29922;
   --type-ser-bg:    #8b949e22;
   --type-ser-text:  #8b949e;
+  --type-local-bg:   #7ee78722;
+  --type-local-text: #7ee787;
 
   /* ── Status indicators ── */
   --status-connected:   #2ea043;

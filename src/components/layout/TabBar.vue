@@ -32,6 +32,13 @@
       >
         <PlusIcon :size="14" />
       </button>
+      <button
+        class="tabbar__new-btn"
+        :title="t('tabBar.localTerminal')"
+        @click="openLocalTerminal"
+      >
+        <SquareTerminalIcon :size="14" />
+      </button>
     </div>
 
   </div>
@@ -41,8 +48,9 @@
 import { ref } from 'vue'
 import {
   XIcon, PlusIcon,
-  TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon,
+  TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, SquareTerminalIcon,
 } from 'lucide-vue-next'
+import { openLocalTerminal } from '@/composables/localShell'
 import type { SessionType } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
@@ -62,6 +70,7 @@ function typeIcon(type: SessionType) {
     ftp: FolderOpenIcon,
     telnet: RadioIcon,
     serial: RadioIcon,
+    local: SquareTerminalIcon,
   }
   return map[type]
 }

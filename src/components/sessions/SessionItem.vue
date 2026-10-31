@@ -271,6 +271,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
 .type--sftp   { background: var(--type-sftp-bg); color: var(--type-sftp-text); }
 .type--telnet { background: var(--type-tel-bg);  color: var(--type-tel-text); }
 .type--serial { background: var(--type-ser-bg);  color: var(--type-ser-text); }
+.type--local  { background: var(--type-local-bg); color: var(--type-local-text); }
 
 /* Actions (revealed on hover) */
 .session-item__actions {

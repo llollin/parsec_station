@@ -1,4 +1,4 @@
-//! Plain terminal transports — Telnet and serial ports. They feed the same
+//! Plain terminal transports — Telnet, serial ports and local shells. They feed the same
 //! xterm.js view as SSH through `term_data_{tabId}` / `term_closed_{tabId}`
 //! events and the shared `term_send_input` / `term_resize` / `term_disconnect`
 //! commands.
@@ -534,6 +534,195 @@ pub async fn serial_connect(
     Ok(())
 }
 
+// ─── Local terminal ───────────────────────────────────────────────────────────
+
+#[derive(Serialize)]
+pub struct LocalShell {
+    label: String,
+    command: String,
+}
+
+/// Starts console programs without flashing a console window
+#[cfg(windows)]
+fn hidden(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+}
+
+fn on_path(program: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
+}
+
+/// Shells installed on this machine, the preferred one first.
+#[tauri::command]
+pub async fn local_shells() -> Result<Vec<LocalShell>, String> {
+    tokio::task::spawn_blocking(|| {
+        let mut shells = Vec::new();
+        let mut add = |label: &str, command: String| shells.push(LocalShell { label: label.to_string(), command });
+        #[cfg(windows)]
+        {
+            if on_path("pwsh.exe") {
+                add("PowerShell 7", "pwsh.exe -NoLogo".into());
+            }
+            add("Windows PowerShell", "powershell.exe -NoLogo".into());
+            add("Command Prompt", "cmd.exe".into());
+            for root in ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"] {
+                let Some(base) = std::env::var_os(root) else { continue };
+                let base = std::path::PathBuf::from(base);
+                let bash = [base.join("Git").join("bin").join("bash.exe"), base.join("Programs").join("Git").join("bin").join("bash.exe")]
+                    .into_iter()
+                    .find(|p| p.is_file());
+                if let Some(bash) = bash {
+                    add("Git Bash", format!("\"{}\" --login -i", bash.display()));
+                    break;
+                }
+            }
+            // `wsl -l -q` prints the distribution names in UTF-16
+            if let Ok(out) = hidden(std::process::Command::new("wsl.exe").args(["-l", "-q"])).output() {
+                let units: Vec<u16> = out.stdout.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                for name in String::from_utf16_lossy(&units).lines().map(|l| l.trim_matches(|c: char| c.is_whitespace() || c == '\0')) {
+                    if !name.is_empty() {
+                        add(&format!("WSL: {name}"), format!("wsl.exe -d \"{name}\" --cd ~"));
+                    }
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            if let Ok(shell) = std::env::var("SHELL") {
+                add(&shell.rsplit('/').next().unwrap_or("shell").to_string(), format!("{shell} -l"));
+            }
+            for shell in ["/bin/bash", "/bin/zsh", "/usr/bin/fish", "/bin/sh"] {
+                if std::path::Path::new(shell).is_file() {
+                    add(shell.rsplit('/').next().unwrap_or(shell), shell.to_string());
+                }
+            }
+        }
+        shells
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Splits a command line into words. Double quotes group words; backslashes
+/// are kept as they are (they are path separators on Windows).
+fn split_command(line: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quoted = false;
+    let mut started = false;
+    for c in line.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                started = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if started {
+                    words.push(std::mem::take(&mut word));
+                    started = false;
+                }
+            }
+            c => {
+                word.push(c);
+                started = true;
+            }
+        }
+    }
+    if started {
+        words.push(word);
+    }
+    words
+}
+
+/// Runs a shell on this machine in a pseudo console (ConPTY on Windows).
+#[tauri::command]
+pub async fn local_connect(
+    app: AppHandle,
+    tab_id: String,
+    command: String,
+    cwd: Option<String>,
+    cols: u16,
+    rows: u16,
+    term_state: State<'_, TermState>,
+) -> Result<(), String> {
+    use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+
+    let argv = split_command(&command);
+    let Some((program, args)) = argv.split_first() else {
+        return Err("No shell command specified".to_string());
+    };
+    let size = PtySize { rows: rows.max(1), cols: cols.max(1), pixel_width: 0, pixel_height: 0 };
+    let pair = native_pty_system().openpty(size).map_err(|e| e.to_string())?;
+    let mut cmd = CommandBuilder::new(program);
+    cmd.args(args);
+    cmd.env("TERM", "xterm-256color");
+    let cwd = cwd.filter(|c| !c.trim().is_empty()).or_else(|| crate::local_home_dir().ok());
+    if let Some(dir) = cwd {
+        cmd.cwd(dir);
+    }
+    let mut child = pair
+        .slave
+        .spawn_command(cmd)
+        .map_err(|e| format!("Failed to start {program}: {e}"))?;
+    drop(pair.slave);
+    let master = pair.master;
+    let mut reader = master.try_clone_reader().map_err(|e| e.to_string())?;
+    let mut writer = master.take_writer().map_err(|e| e.to_string())?;
+    let mut killer = child.clone_killer();
+
+    let (tx, mut rx) = mpsc::channel::<TermCmd>(64);
+    let conn_id = register(&term_state, &tab_id, tx.clone()).await;
+    let map = term_state.0.clone();
+
+    // Output, until the pseudo console is closed
+    let app_r = app.clone();
+    let tab_r = tab_id.clone();
+    std::thread::spawn(move || {
+        let mut utf8 = Utf8Stream::default();
+        let mut buf = [0u8; 8192];
+        while let Ok(n) = reader.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            let _ = app_r.emit(&data_event(&tab_r), utf8.decode(&buf[..n]));
+        }
+    });
+
+    // The shell exited (`exit`, or killed on disconnect). ConPTY keeps the output
+    // pipe open until the console is closed, so the writer drops it then.
+    std::thread::spawn(move || {
+        let code = child.wait().map(|s| s.exit_code()).ok();
+        std::thread::sleep(Duration::from_millis(100)); // let the last output through
+        let _ = tx.blocking_send(TermCmd::Disconnect);
+        let message = code.map(|c| format!("Session ended (exit code {c})"));
+        report_closed(&app, &map, &tab_id, conn_id, ClosedEvent { lost: false, message });
+    });
+
+    // Input and resizes; owns the console, so leaving this loop closes it
+    std::thread::spawn(move || {
+        while let Some(cmd) = rx.blocking_recv() {
+            match cmd {
+                TermCmd::Input(text) => {
+                    if writer.write_all(text.as_bytes()).and_then(|_| writer.flush()).is_err() {
+                        break;
+                    }
+                }
+                TermCmd::Resize { cols, rows } => {
+                    let _ = master.resize(PtySize { rows: rows.max(1), cols: cols.max(1), pixel_width: 0, pixel_height: 0 });
+                }
+                TermCmd::Disconnect => break,
+            }
+        }
+        let _ = killer.kill();
+        drop(writer);
+        drop(master);
+    });
+
+    Ok(())
+}
+
 // ─── Shared terminal commands ─────────────────────────────────────────────────
 
 #[tauri::command]
@@ -584,6 +773,16 @@ pub async fn term_disconnect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_lines_keep_windows_paths() {
+        assert_eq!(
+            split_command(r#""C:\Program Files\Git\bin\bash.exe" --login -i"#),
+            [r"C:\Program Files\Git\bin\bash.exe", "--login", "-i"]
+        );
+        assert_eq!(split_command("wsl.exe -d \"Ubuntu 24.04\" --cd ~"), ["wsl.exe", "-d", "Ubuntu 24.04", "--cd", "~"]);
+        assert!(split_command("   ").is_empty());
+    }
 
     #[test]
     fn telnet_strips_commands_and_answers_negotiation() {

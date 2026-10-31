@@ -2094,6 +2094,8 @@ pub fn run() {
             term::telnet_connect,
             term::serial_list_ports,
             term::serial_connect,
+            term::local_shells,
+            term::local_connect,
             term::term_send_input,
             term::term_resize,
             term::term_disconnect,

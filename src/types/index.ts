@@ -1,4 +1,4 @@
-export type SessionType   = 'ssh' | 'rdp' | 'vnc' | 'sftp' | 'ftp' | 'telnet' | 'serial'
+export type SessionType   = 'ssh' | 'rdp' | 'vnc' | 'sftp' | 'ftp' | 'telnet' | 'serial' | 'local'
 export type SessionStatus = 'idle' | 'connecting' | 'connected' | 'error'
 export type AuthMode      = 'password' | 'key'
 
@@ -39,6 +39,12 @@ export interface PortForward {
   destPort?: number
 }
 
+/** Local shell. Its command line (`powershell.exe -NoLogo`, `wsl.exe -d Ubuntu`) is stored in `host`. */
+export interface LocalOptions {
+  /** Starting folder; empty = the user's home */
+  cwd?: string
+}
+
 export interface FtpOptions {
   /** Explicit FTPS (AUTH TLS) */
   tls?: boolean
@@ -69,6 +75,7 @@ export interface Session {
   /** SSH: port forwards opened with the connection */
   forwards?: PortForward[]
   ftpOptions?: FtpOptions
+  localOptions?: LocalOptions
 }
 
 export interface SessionGroup {
@@ -99,6 +106,7 @@ export interface Tab {
   jumpSessionId?: string
   forwards?: PortForward[]
   ftpOptions?: FtpOptions
+  localOptions?: LocalOptions
 }
 
 export const SESSION_DEFAULTS: Record<SessionType, number> = {
@@ -109,6 +117,7 @@ export const SESSION_DEFAULTS: Record<SessionType, number> = {
   vnc:    5900,
   telnet: 23,
   serial: 115200, // baud rate
+  local:  0,
 }
 
 export const SESSION_LABELS: Record<SessionType, string> = {
@@ -119,4 +128,5 @@ export const SESSION_LABELS: Record<SessionType, string> = {
   vnc:    'VNC',
   telnet: 'Telnet',
   serial: 'Serial',
+  local:  'Shell',
 }

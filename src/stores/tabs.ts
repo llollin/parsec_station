@@ -18,6 +18,7 @@ function connectionFields(session: Session) {
     jumpSessionId: session.jumpSessionId,
     forwards:      session.forwards,
     ftpOptions:    session.ftpOptions,
+    localOptions:  session.localOptions,
   }
 }
 

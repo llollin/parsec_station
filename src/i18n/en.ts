@@ -113,6 +113,7 @@ const en = {
 
   tabBar: {
     newSession: 'New session (Ctrl+T)',
+    localTerminal: 'Local terminal',
   },
 
   statusBar: {
@@ -291,6 +292,11 @@ const en = {
     browse: 'Browse',
     keyPassphrase: 'Key Passphrase',
     keyPassphraseHint: 'optional — asked on connect if empty',
+    shell: 'Shell',
+    shellHint: 'command line, e.g. pwsh.exe -NoLogo',
+    customShell: 'Other command…',
+    startFolder: 'Start folder',
+    startFolderHint: 'empty — home folder',
     jumpHost: 'Jump Host',
     jumpHostHint: 'connect through another saved SSH session',
     jumpNone: 'None — connect directly',

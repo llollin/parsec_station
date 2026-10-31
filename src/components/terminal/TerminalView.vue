@@ -214,6 +214,7 @@ const isTauri   = '__TAURI_INTERNALS__' in window
 // SSH has its own commands/events; Telnet and serial share the generic term_* ones
 const isSsh    = props.tab.type === 'ssh'
 const isSerial = props.tab.type === 'serial'
+const isLocal  = props.tab.type === 'local'
 const transport = isSsh
   ? { input: 'ssh_send_input', resize: 'ssh_resize', disconnect: 'ssh_disconnect', data: 'ssh_data_', closed: 'ssh_closed_' }
   : { input: 'term_send_input', resize: 'term_resize', disconnect: 'term_disconnect', data: 'term_data_', closed: 'term_closed_' }
@@ -221,6 +222,7 @@ const transport = isSsh
 const hostLabel = computed(() => {
   const tb = props.tab
   if (isSerial) return `${tb.host} · ${t('terminal.baud', { n: tb.port })}`
+  if (isLocal) return tb.host
   return `${tb.username && isSsh ? tb.username + '@' : ''}${tb.host}${tb.type === 'telnet' ? ':' + tb.port : ''}`
 })
 
@@ -231,6 +233,8 @@ const connectingDetails = computed(() => {
     const parity = (o.parity ?? 'none')[0].toUpperCase()
     return `${t('terminal.baud', { n: tb.port })} · ${o.dataBits ?? 8}${parity}${o.stopBits ?? 1}`
   }
+  if (isLocal) return tb.localOptions?.cwd || ''
+
   const port = t('terminal.portN', { n: tb.port })
   return tb.username && isSsh ? `${t('terminal.asUser', { user: tb.username })} · ${port}` : port
 })
@@ -382,6 +386,11 @@ function openConnection(): Promise<unknown> {
   if (t.type === 'telnet') {
     return invoke('telnet_connect', { tabId: t.id, host: t.host, port: t.port, cols: term!.cols, rows: term!.rows })
   }
+  if (isLocal) {
+    return invoke('local_connect', {
+      tabId: t.id, command: t.host, cwd: t.localOptions?.cwd || null, cols: term!.cols, rows: term!.rows,
+    })
+  }
   if (isSerial) {
     return invoke('serial_connect', {
       tabId: t.id,
@@ -456,6 +465,9 @@ async function connect() {
       const what = isSerial ? t('terminal.serialDisconnected') : t('terminal.connectionLost')
       errorMsg.value = message && message !== 'Connection lost' ? `${what}: ${backendError(message)}` : what
       scheduleReconnect()
+    } else if (isLocal && message?.endsWith('(exit code 0)')) {
+      // `exit` in a local shell: nothing to look at, close the tab like a console window
+      tabs.close(props.tab.id)
     } else {
       // The remote side ended the session on purpose (logout, exit) — don't fight it
       errorMsg.value = message ? backendError(message) : (isSerial ? t('terminal.serialClosed') : t('terminal.remoteClosed'))

@@ -109,6 +109,7 @@ const ru: MessageSchema = {
 
   tabBar: {
     newSession: 'Новая сессия (Ctrl+T)',
+    localTerminal: 'Локальный терминал',
   },
 
   statusBar: {
@@ -287,6 +288,11 @@ const ru: MessageSchema = {
     browse: 'Обзор',
     keyPassphrase: 'Пароль ключа',
     keyPassphraseHint: 'необязательно — если пусто, спросим при подключении',
+    shell: 'Оболочка',
+    shellHint: 'командная строка, например pwsh.exe -NoLogo',
+    customShell: 'Другая команда…',
+    startFolder: 'Начальная папка',
+    startFolderHint: 'пусто — домашняя папка',
     jumpHost: 'Промежуточный хост',
     jumpHostHint: 'подключаться через другую сохранённую SSH-сессию',
     jumpNone: 'Нет — подключаться напрямую',
