@@ -24,7 +24,7 @@
               v-show="tab.isActive"
               :tab="tab"
             />
-            <UnsupportedView
+            <VncView
               v-else-if="tab.type === 'vnc'"
               v-show="tab.isActive"
               :tab="tab"
@@ -54,7 +54,7 @@ import TerminalView from '@/components/terminal/TerminalView.vue'
 import RdpView from '@/components/rdp/RdpView.vue'
 import SftpView from '@/components/sftp/SftpView.vue'
 import FtpView from '@/components/ftp/FtpView.vue'
-import UnsupportedView from '@/components/common/UnsupportedView.vue'
+import VncView from '@/components/vnc/VncView.vue'
 import { useUiStore } from '@/stores/ui'
 import { useTabsStore } from '@/stores/tabs'
 

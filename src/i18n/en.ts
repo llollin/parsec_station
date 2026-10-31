@@ -129,6 +129,13 @@ const en = {
     disk: 'Root filesystem usage',
   },
 
+  vnc: {
+    passwordNeeded: '{host} asks for a VNC password',
+    wrongPassword: 'Wrong VNC password — try again',
+    noPassword: 'The server needs a VNC password.',
+    viewOnly: 'View only: mouse and keyboard are not sent (reconnects)',
+  },
+
   app: {
     confirmClose: 'Close Parsec? {n} session is still connected: | Close Parsec? {n} sessions are still connected:',
     closeAnyway: 'Close',
@@ -162,10 +169,6 @@ const en = {
     favorites: 'Favorites',
   },
 
-  unsupported: {
-    title: '{type} is not supported yet',
-    text: 'Parsec can\'t open {address} — a built-in {type} viewer hasn\'t been implemented. The session is kept, so it will work once support lands.',
-  },
 
   hostKey: {
     title: 'Unknown host key',
@@ -274,7 +277,6 @@ const en = {
     editSubtitle: 'Update connection settings',
     newSubtitle: 'Configure a remote connection',
     connectionType: 'Connection Type',
-    vncNote: 'The built-in VNC viewer isn\'t implemented yet — the session can be saved, but not opened.',
     sessionName: 'Session Name',
     namePlaceholder: 'e.g. prod-web-01',
     serialPort: 'Serial Port',

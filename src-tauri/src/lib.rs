@@ -20,6 +20,7 @@ use tokio::sync::{mpsc, oneshot, Mutex};
 mod files;
 mod forward;
 mod rdp;
+mod vnc;
 mod rdp_clipboard;
 mod secrets;
 mod term;
@@ -1867,6 +1868,7 @@ async fn connections_reset(
     ftp_state: State<'_, FtpState>,
     term_state: State<'_, TermState>,
     rdp_sessions: State<'_, rdp::RdpSessions>,
+    vnc_sessions: State<'_, vnc::VncSessions>,
 ) -> Result<(), String> {
     for (_, conn) in ssh_state.0.lock().await.drain() {
         let _ = conn.cmd_tx.send(SshCmd::Disconnect).await;
@@ -1880,6 +1882,7 @@ async fn connections_reset(
     });
     term::disconnect_all(&term_state).await;
     rdp::close_all(&rdp_sessions).await;
+    vnc::close_all(&vnc_sessions).await;
     Ok(())
 }
 
@@ -2080,6 +2083,7 @@ pub fn run() {
         .manage(SecretCache::default())
         .manage(TermState::default())
         .manage(rdp::RdpSessions::default())
+        .manage(vnc::VncSessions::default())
         .manage(TransferCancel::default())
         .manage(files::WatchState::default())
         .invoke_handler(tauri::generate_handler![
@@ -2102,6 +2106,9 @@ pub fn run() {
             rdp::rdp_open,
             rdp::rdp_input,
             rdp::rdp_close,
+            vnc::vnc_open,
+            vnc::vnc_input,
+            vnc::vnc_close,
             rdp::rdp_clipboard_sync,
             sessions_load,
             sessions_save,

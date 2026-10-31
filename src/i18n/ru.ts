@@ -125,6 +125,13 @@ const ru: MessageSchema = {
     disk: 'Заполнение корневой файловой системы',
   },
 
+  vnc: {
+    passwordNeeded: '{host} запрашивает пароль VNC',
+    wrongPassword: 'Неверный пароль VNC — попробуйте ещё раз',
+    noPassword: 'Серверу нужен пароль VNC.',
+    viewOnly: 'Только просмотр: мышь и клавиатура не передаются (переподключение)',
+  },
+
   app: {
     confirmClose: 'Закрыть Parsec? Активна {n} сессия: | Закрыть Parsec? Активны {n} сессии: | Закрыть Parsec? Активно {n} сессий:',
     closeAnyway: 'Закрыть',
@@ -158,10 +165,6 @@ const ru: MessageSchema = {
     favorites: 'Избранное',
   },
 
-  unsupported: {
-    title: '{type} пока не поддерживается',
-    text: 'Parsec не может открыть {address}: встроенный просмотрщик {type} ещё не сделан. Сессия сохранена и заработает, когда появится поддержка.',
-  },
 
   hostKey: {
     title: 'Неизвестный ключ хоста',
@@ -270,7 +273,6 @@ const ru: MessageSchema = {
     editSubtitle: 'Параметры подключения',
     newSubtitle: 'Настройте удалённое подключение',
     connectionType: 'Тип подключения',
-    vncNote: 'Встроенный просмотрщик VNC ещё не сделан — сессию можно сохранить, но не открыть.',
     sessionName: 'Название сессии',
     namePlaceholder: 'например, prod-web-01',
     serialPort: 'Последовательный порт',

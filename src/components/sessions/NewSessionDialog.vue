@@ -36,9 +36,6 @@
                 <span class="type-card__port">{{ st.type === 'serial' ? 'COM' : ':' + SESSION_DEFAULTS[st.type] }}</span>
               </button>
             </div>
-            <p v-if="form.type === 'vnc'" class="field__note">
-              {{ t('sessionDialog.vncNote') }}
-            </p>
           </div>
 
           <!-- Two-column form -->
@@ -130,7 +127,7 @@
               </div>
             </template>
 
-            <div v-if="form.type === 'rdp'" class="field field--span2">
+            <div v-if="form.type === 'rdp' || form.type === 'vnc'" class="field field--span2">
               <label class="field__label">{{ t('common.password') }}</label>
               <input v-model="form.password" class="field__input" type="password" placeholder="••••••••" autocomplete="off" />
             </div>
@@ -783,7 +780,6 @@ function saveAndConnect() {
 
 .field__required { color: var(--color-danger); }
 .field__hint { font-weight: 400; color: var(--text-muted); margin-left: 4px; }
-.field__note { margin-top: 8px; font-size: 11px; color: var(--color-warning); }
 
 /* Port forwarding rows */
 .fwd-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }

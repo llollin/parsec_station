@@ -37,6 +37,7 @@ ironrdp-input = "0.9"
 ironrdp-core = { version = "0.3", features = ["alloc"] }
 ironrdp-cliprdr = "0.9"
 ironrdp-cliprdr-native = "0.9"
+vnc-rs = "0.6.0"
 
 # OS credential store for saved session passwords
 [target.'cfg(windows)'.dependencies]
