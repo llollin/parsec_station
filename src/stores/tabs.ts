@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { Tab, Session, SessionType, SessionStatus } from '@/types'
 import { useSessionsStore } from '@/stores/sessions'
+import { useUiStore } from '@/stores/ui'
 
 /** Connection settings a tab copies from its session (everything but the type, which picks the view). */
 function connectionFields(session: Session) {
@@ -32,6 +33,11 @@ export const useTabsStore = defineStore('tabs', () => {
 
   const activeTab  = computed(() => tabs.value.find(t => t.isActive) ?? null)
   const hasWelcome = computed(() => tabs.value.length === 0)
+
+  /** On screen: the active tab, or every tab when they are tiled */
+  function isVisible(tabId: string): boolean {
+    return useUiStore().tileTabs || tabs.value.some(t => t.id === tabId && t.isActive)
+  }
 
   function activate(tabId: string) {
     tabs.value.forEach(t => { t.isActive = t.id === tabId })
@@ -142,5 +148,5 @@ export const useTabsStore = defineStore('tabs', () => {
     if (tab) tab.status = status
   }
 
-  return { tabs, activeTab, hasWelcome, activate, activateRelative, close, open, openQuick, openAlternate, syncFromSession, setStatus }
+  return { tabs, activeTab, hasWelcome, isVisible, activate, activateRelative, close, open, openQuick, openAlternate, syncFromSession, setStatus }
 })

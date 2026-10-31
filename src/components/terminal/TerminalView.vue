@@ -193,7 +193,8 @@ import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
 import { buildSshConfig } from '@/utils/sshConfig'
 import { OutputHighlighter } from '@/utils/termHighlight'
-import { registerTerminal } from '@/composables/terminalRegistry'
+import { registerTerminal, sendToTerminal } from '@/composables/terminalRegistry'
+import { isTerminal } from '@/utils/tabKinds'
 import { localEchoFor } from '@/utils/localEcho'
 import { backendError } from '@/utils/backendError'
 import { useI18n } from 'vue-i18n'
@@ -364,6 +365,12 @@ function createTerminal() {
 
   term.onData((data) => {
     sendInput(data)
+    // MultiExec: the same keystrokes go to every other terminal on screen
+    if (ui.tileTabs && ui.multiExec) {
+      for (const other of tabs.tabs) {
+        if (other.id !== props.tab.id && isTerminal(other)) sendToTerminal(other.id, data)
+      }
+    }
   })
 
   term.onSelectionChange(() => {
@@ -688,9 +695,9 @@ watch(
   },
 )
 
-// Re-fit when this tab becomes visible
+// Re-fit when this tab becomes visible (active, or shown in a tile)
 watch(
-  () => props.tab.isActive,
+  () => props.tab.isActive || ui.tileTabs,
   (active) => {
     if (active && props.tab.status === 'connected') {
       nextTick(() => {

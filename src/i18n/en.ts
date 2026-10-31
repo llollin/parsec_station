@@ -114,6 +114,8 @@ const en = {
   tabBar: {
     newSession: 'New session (Ctrl+T)',
     localTerminal: 'Local terminal',
+    tile: 'Show all tabs side by side',
+    multiExec: 'MultiExec: type into every terminal at once',
   },
 
   statusBar: {

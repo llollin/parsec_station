@@ -42,6 +42,11 @@ export const useUiStore = defineStore('ui', () => {
   const presetType     = ref<SessionType | null>(null)
   const presetGroup    = ref<string | null>(null)
   const pendingRenameGroupId = ref<string | null>(null)
+  /** All tabs on screen at once, in a grid */
+  const tileTabs = ref(false)
+  /** In tiled mode: what is typed in one terminal goes to every terminal */
+  const multiExec = ref(false)
+  watch(tileTabs, (on) => { if (!on) multiExec.value = false })
 
   // Session list view preferences (remembered per machine)
   const prefs = loadViewPrefs()
@@ -110,7 +115,7 @@ export const useUiStore = defineStore('ui', () => {
 
   return {
     sidebarOpen, activePanel, showNewSession, showSettings, showFilePanel, sidebarWidth, editSessionId, presetType, presetGroup, pendingRenameGroupId,
-    sessionSort, sessionGroupBy, collapsedVirtual, toasts,
+    sessionSort, sessionGroupBy, collapsedVirtual, toasts, tileTabs, multiExec,
     toast,
     toggleSidebar, setPanel, setSidebarWidth, showFileBrowser, openEditSession, openNewSession, toggleVirtualGroup,
   }

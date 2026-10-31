@@ -110,6 +110,8 @@ const ru: MessageSchema = {
   tabBar: {
     newSession: 'Новая сессия (Ctrl+T)',
     localTerminal: 'Локальный терминал',
+    tile: 'Показать все вкладки рядом',
+    multiExec: 'MultiExec: ввод сразу во все терминалы',
   },
 
   statusBar: {

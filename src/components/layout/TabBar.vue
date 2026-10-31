@@ -41,6 +41,27 @@
       </button>
     </div>
 
+    <div class="tabbar__tools">
+      <button
+        v-if="ui.tileTabs"
+        class="tabbar__tool"
+        :class="{ 'tabbar__tool--warn': ui.multiExec }"
+        :title="t('tabBar.multiExec')"
+        @click="ui.multiExec = !ui.multiExec"
+      >
+        <RadioTowerIcon :size="14" />
+      </button>
+      <button
+        class="tabbar__tool"
+        :class="{ 'tabbar__tool--on': ui.tileTabs }"
+        :disabled="tabs.tabs.length < 2 && !ui.tileTabs"
+        :title="t('tabBar.tile')"
+        @click="ui.tileTabs = !ui.tileTabs"
+      >
+        <LayoutGridIcon :size="14" />
+      </button>
+    </div>
+
   </div>
 </template>
 
@@ -48,7 +69,7 @@
 import { ref } from 'vue'
 import {
   XIcon, PlusIcon,
-  TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, SquareTerminalIcon,
+  TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, SquareTerminalIcon, LayoutGridIcon, RadioTowerIcon,
 } from 'lucide-vue-next'
 import { openLocalTerminal } from '@/composables/localShell'
 import type { SessionType } from '@/types'
@@ -194,4 +215,27 @@ function typeIcon(type: SessionType) {
   align-self: center;
   margin-left: 4px;
 }
+
+.tabbar__tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+.tabbar__tool {
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-xs);
+  color: var(--text-muted);
+  transition: color var(--ease-fast), background var(--ease-fast);
+}
+.tabbar__tool:hover:not(:disabled) { color: var(--text-primary); background: var(--bg-hover); }
+.tabbar__tool:disabled { opacity: .35; }
+.tabbar__tool--on { color: var(--accent-blue); }
+.tabbar__tool--warn { color: var(--color-warning); background: #d2992222; }
 </style>
