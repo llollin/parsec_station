@@ -82,7 +82,7 @@ describe('sessions store — importGroups', () => {
 
     const result = store.importGroups(imported)
 
-    expect(result).toEqual({ added: 1, duplicates: 1 })
+    expect(result).toEqual({ added: 1, duplicates: 1, passwords: 0 })
     expect(store.allSessions).toHaveLength(before + 1)
     expect(store.groups).toHaveLength(groupsBefore) // merged into the existing "Home Lab"
     const homeLab = store.groups.find(g => g.name === 'Home Lab')!
@@ -93,8 +93,22 @@ describe('sessions store — importGroups', () => {
     const store = useSessionsStore()
     const file = (): SessionGroup[] => [{ id: 'n', name: 'New', expanded: true, children: [], sessions: [s('a'), s('b')] }]
     expect(store.importGroups(file()).added).toBe(2)
-    expect(store.importGroups(file())).toEqual({ added: 0, duplicates: 2 })
+    expect(store.importGroups(file())).toEqual({ added: 0, duplicates: 2, passwords: 0 })
     expect(store.groups.filter(g => g.name === 'New')).toHaveLength(1)
+  })
+
+  it('gives an existing session without a password the imported one', () => {
+    const store = useSessionsStore()
+    const existing = store.allSessions[0]
+    existing.password = undefined
+    const dup = () => [{
+      id: 'n', name: 'Imported', expanded: true, children: [],
+      sessions: [s('copy', { host: existing.host, port: existing.port, username: existing.username, type: existing.type, password: 'pw' })],
+    }]
+    expect(store.importGroups(dup()).passwords).toBe(1)
+    expect(existing.password).toBe('pw')
+    // a password that is already there is never replaced
+    expect(store.importGroups(dup()).passwords).toBe(0)
   })
 
   it('points jump hosts at the existing session when the jump host was a duplicate', () => {

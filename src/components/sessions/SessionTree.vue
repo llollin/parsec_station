@@ -66,6 +66,17 @@
         <UploadIcon :size="13" />
       </button>
     </div>
+
+    <InputDialog
+      v-if="passwordAsk"
+      :key="passwordAsk.title"
+      type="password"
+      :trim="false"
+      :title="passwordAsk.title"
+      :placeholder="t('common.password')"
+      @submit="answerPassword"
+      @cancel="answerPassword(null)"
+    />
   </div>
 </template>
 
@@ -78,7 +89,12 @@ import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
 import { useMacrosStore } from '@/stores/macros'
 import { arrangeSessions } from '@/utils/sessionView'
-import { exportSessions, decodeImportFile, parseImport } from '@/utils/sessionsIo'
+import {
+  exportSessions, decodeImportFile, parseImport,
+  collectSecrets, encryptSecrets, decryptSecrets, applySecrets, WrongPasswordError,
+} from '@/utils/sessionsIo'
+import InputDialog from '@/components/common/InputDialog.vue'
+import { confirmDialog } from '@/utils/dialogs'
 import { useI18n } from 'vue-i18n'
 
 const sessions = useSessionsStore()
@@ -111,6 +127,32 @@ function showMessage(text: string, error = false) {
   messageTimer = setTimeout(() => { ioMessage.value = '' }, error ? 12000 : 8000)
 }
 
+// Password prompt for exports/imports with passwords
+const passwordAsk = ref<{ title: string; resolve: (v: string | null) => void } | null>(null)
+
+function askPassword(title: string): Promise<string | null> {
+  return new Promise(resolve => { passwordAsk.value = { title, resolve } })
+}
+
+function answerPassword(value: string | null) {
+  const ask = passwordAsk.value
+  passwordAsk.value = null
+  ask?.resolve(value || null)
+}
+
+/** The export password, typed twice; null = export without passwords */
+async function chooseExportPassword(): Promise<string | null> {
+  let title = t('io.exportPassword')
+  for (;;) {
+    const first = await askPassword(title)
+    if (!first) return null
+    const second = await askPassword(t('io.exportPasswordRepeat'))
+    if (second === null) return null
+    if (first === second) return first
+    title = t('io.passwordsDiffer')
+  }
+}
+
 async function importSessions() {
   if (!isTauri || ioBusy.value) return
   const { open } = await import('@tauri-apps/plugin-dialog')
@@ -129,13 +171,33 @@ async function importSessions() {
   try {
     const { invoke } = await import('@tauri-apps/api/core')
     const bytes = await invoke<ArrayBuffer>('import_read_file', { path })
-    const { groups, macros: importedMacros, skipped } = parseImport(decodeImportFile(bytes))
-    const { added, duplicates } = sessions.importGroups(groups)
+    const result = parseImport(decodeImportFile(bytes))
+    const { groups, macros: importedMacros, skipped } = result
+    // Passwords in the file are locked with the export password
+    let unlocked = !result.secrets
+    if (result.secrets) {
+      let title = t('io.importPassword')
+      for (;;) {
+        const password = await askPassword(title)
+        if (!password) break
+        try {
+          applySecrets(result, await decryptSecrets(result.secrets, password))
+          unlocked = true
+          break
+        } catch (e) {
+          if (!(e instanceof WrongPasswordError)) throw e
+          title = t('io.wrongPassword')
+        }
+      }
+    }
+    const { added, duplicates, passwords } = sessions.importGroups(groups)
     const addedMacros = macros.importMacros(importedMacros)
 
     const parts = [t('io.imported', added)]
     if (addedMacros) parts.push(t('io.macros', addedMacros))
     if (duplicates) parts.push(t('io.duplicates', { n: duplicates }))
+    if (passwords) parts.push(t('io.passwordsFilled', passwords))
+    if (!unlocked) parts.push(t('io.withoutPasswords'))
     if (skipped.length) {
       const list = skipped.slice(0, 3).join('; ') + (skipped.length > 3 ? '; …' : '')
       parts.push(t('io.skipped', { n: skipped.length, list }))
@@ -158,11 +220,22 @@ async function exportToFile() {
   })
   if (!path) return
 
+  // Passwords go only into an encrypted block, and only if the user wants them
+  const secrets = collectSecrets(sessions.groups)
+  let password: string | null = null
+  if (Object.keys(secrets).length
+    && await confirmDialog(t('io.includePasswords', { n: Object.keys(secrets).length }), { okLabel: t('io.withPasswords') })) {
+    password = await chooseExportPassword()
+    if (!password) return
+  }
+
   ioBusy.value = true
   try {
     const { invoke } = await import('@tauri-apps/api/core')
-    await invoke('export_write_file', { path, contents: exportSessions(sessions.groups, macros.macros) })
-    showMessage(macros.macros.length
+    const block = password ? await encryptSecrets(secrets, password) : undefined
+    await invoke('export_write_file', { path, contents: exportSessions(sessions.groups, macros.macros, block) })
+    if (block) showMessage(t('io.exportedEncrypted', sessions.totalCount))
+    else showMessage(macros.macros.length
       ? t('io.exportedWithMacros', {
         sessions: t('io.sessionsCount', sessions.totalCount),
         macros: t('io.macros', macros.macros.length),

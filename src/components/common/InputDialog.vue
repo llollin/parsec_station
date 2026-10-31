@@ -7,6 +7,8 @@
         v-model="value"
         ref="inputEl"
         :placeholder="placeholder"
+        :type="type"
+        :autocomplete="type === 'password' ? 'new-password' : 'off'"
         @keydown.enter="onSubmit"
         @keydown.escape="$emit('cancel')"
         spellcheck="false"
@@ -31,12 +33,17 @@ const props = withDefaults(defineProps<{
   okLabel?: string
   cancelLabel?: string
   selectAll?: boolean
+  type?: 'text' | 'password'
+  /** Passwords keep their spaces */
+  trim?: boolean
 }>(), {
   initial: '',
   placeholder: '',
   okLabel: () => t('common.ok'),
   cancelLabel: () => t('common.cancel'),
   selectAll: false,
+  type: 'text',
+  trim: true,
 })
 
 const emit = defineEmits<{
@@ -50,7 +57,7 @@ const value   = ref(props.initial)
 const inputEl = ref<HTMLInputElement>()
 
 function onSubmit() {
-  const v = value.value.trim()
+  const v = props.trim ? value.value.trim() : value.value
   if (!v) return
   emit('submit', v)
 }

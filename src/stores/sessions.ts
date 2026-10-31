@@ -253,13 +253,17 @@ export const useSessionsStore = defineStore('sessions', () => {
    * level are merged; sessions that already exist (same type, host, port and
    * user) are skipped, so importing the same file twice adds nothing.
    */
-  function importGroups(imported: SessionGroup[]): { added: number; duplicates: number } {
+  function importGroups(imported: SessionGroup[]): { added: number; duplicates: number; passwords: number } {
     const known = new Map(allSessions.value.map(s => [sessionKey(s), s.id]))
+    // Taken before merging: reading allSessions mid-merge would cache it without
+    // the sessions still being added to new folders
+    const existingById = new Map(allSessions.value.map(s => [s.id, s]))
     // Imported id → id of the session it ended up as (itself, or an existing duplicate)
     const resolved = new Map<string, string>()
     const addedSessions: Session[] = []
     let added = 0
     let duplicates = 0
+    let passwords = 0
     let seq = 0
 
     function mergeInto(target: SessionGroup[], incoming: SessionGroup) {
@@ -273,7 +277,18 @@ export const useSessionsStore = defineStore('sessions', () => {
       for (const s of incoming.sessions) {
         const key = sessionKey(s)
         const existing = known.get(key)
-        if (existing) { resolved.set(s.id, existing); duplicates++; continue }
+        if (existing) {
+          resolved.set(s.id, existing)
+          duplicates++
+          // The same server already here, but without its password (an earlier
+          // MobaXterm import, a file without passwords): take the imported one
+          const current = existingById.get(existing)
+          if (current && !current.password && s.password) {
+            current.password = s.password
+            passwords++
+          }
+          continue
+        }
         known.set(key, s.id)
         resolved.set(s.id, s.id)
         const session: Session = { ...s, group: group.id, status: 'idle' }
@@ -293,7 +308,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     for (const s of addedSessions) {
       if (s.jumpSessionId) s.jumpSessionId = resolved.get(s.jumpSessionId)
     }
-    return { added, duplicates }
+    return { added, duplicates, passwords }
   }
 
   function touchLastConnected(sessionId: string) {

@@ -9,10 +9,14 @@ export const EXPORT_VERSION = 1
 
 export interface ImportResult {
   groups: SessionGroup[]
+  /** Passwords in the file, still locked with the export password */
+  secrets?: EncryptedSecrets
   /** Saved macros carried by the file (empty for MobaXterm imports) */
   macros: Macro[]
   /** Human-readable reasons for entries that could not be imported */
   skipped: string[]
+  /** File id → new id of each imported session (Parsec files) */
+  ids?: Map<string, string>
 }
 
 let idSeq = 0
@@ -40,14 +44,93 @@ function sanitizeGroup(g: SessionGroup): SessionGroup {
   }
 }
 
-export function exportSessions(groups: SessionGroup[], macros: Macro[] = []): string {
+/**
+ * Sessions keep their ids in the file (re-numbered on import), so the
+ * optional encrypted `secrets` block can refer to them.
+ */
+export function exportSessions(groups: SessionGroup[], macros: Macro[] = [], secrets?: EncryptedSecrets): string {
   return JSON.stringify({
     format: EXPORT_FORMAT,
     version: EXPORT_VERSION,
     exportedAt: new Date().toISOString(),
     groups: groups.map(sanitizeGroup),
     macros,
+    ...(secrets ? { secrets } : {}),
   }, null, 2)
+}
+
+// ── Passwords in exports ───────────────────────────────────────────────────
+// Encrypted with a password the user picks: AES-256-GCM, key from PBKDF2-SHA256.
+
+export interface SessionSecrets { password?: string; gatewayPassword?: string }
+export interface EncryptedSecrets { kdf: 'pbkdf2-sha256'; iterations: number; salt: string; iv: string; data: string }
+
+const KDF_ITERATIONS = 600_000
+
+const toB64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes))
+const fromB64 = (text: string) => Uint8Array.from(atob(text), c => c.charCodeAt(0))
+
+async function deriveKey(password: string, salt: Uint8Array, iterations: number): Promise<CryptoKey> {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey'])
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: salt as BufferSource, iterations },
+    base,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  )
+}
+
+/** Passwords of every session that has one, by session id */
+export function collectSecrets(groups: SessionGroup[]): Record<string, SessionSecrets> {
+  const out: Record<string, SessionSecrets> = {}
+  forEachSession(groups, s => {
+    const gatewayPassword = s.rdpOptions?.gatewayPassword
+    if (s.password || gatewayPassword) out[s.id] = { password: s.password || undefined, gatewayPassword: gatewayPassword || undefined }
+  })
+  return out
+}
+
+export async function encryptSecrets(secrets: Record<string, SessionSecrets>, password: string): Promise<EncryptedSecrets> {
+  const salt = crypto.getRandomValues(new Uint8Array(16))
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const key = await deriveKey(password, salt, KDF_ITERATIONS)
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(secrets)))
+  return { kdf: 'pbkdf2-sha256', iterations: KDF_ITERATIONS, salt: toB64(salt), iv: toB64(iv), data: toB64(new Uint8Array(data)) }
+}
+
+/** Throws WrongPasswordError when the password doesn't open the block. */
+export async function decryptSecrets(enc: EncryptedSecrets, password: string): Promise<Record<string, SessionSecrets>> {
+  const key = await deriveKey(password, fromB64(enc.salt), enc.iterations)
+  let plain: ArrayBuffer
+  try {
+    plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(enc.iv) as BufferSource }, key, fromB64(enc.data) as BufferSource)
+  } catch {
+    throw new WrongPasswordError()
+  }
+  return JSON.parse(new TextDecoder().decode(plain))
+}
+
+export class WrongPasswordError extends Error {
+  constructor() { super('Wrong password') }
+}
+
+/**
+ * Puts decrypted passwords into the imported sessions. Sessions were
+ * re-numbered on import: `ids` maps the file's ids to the new ones.
+ */
+export function applySecrets(result: ImportResult, secrets: Record<string, SessionSecrets>) {
+  const byNewId = new Map<string, SessionSecrets>()
+  for (const [oldId, sec] of Object.entries(secrets)) {
+    const newId = result.ids?.get(oldId)
+    if (newId) byNewId.set(newId, sec)
+  }
+  forEachSession(result.groups, s => {
+    const sec = byNewId.get(s.id)
+    if (!sec) return
+    if (sec.password) s.password = sec.password
+    if (sec.gatewayPassword && s.rdpOptions) s.rdpOptions = { ...s.rdpOptions, gatewayPassword: sec.gatewayPassword }
+  })
 }
 
 /** Keeps only well-formed macro entries from an imported file. */
@@ -82,6 +165,12 @@ export function decodeImportFile(bytes: ArrayBuffer): string {
 }
 
 // ── Parsec JSON ───────────────────────────────────────────────────────────
+
+function isEncryptedSecrets(v: any): v is EncryptedSecrets {
+  return !!v && typeof v === 'object' && v.kdf === 'pbkdf2-sha256'
+    && typeof v.salt === 'string' && typeof v.iv === 'string' && typeof v.data === 'string'
+    && Number.isInteger(v.iterations) && v.iterations > 0 && v.iterations <= 10_000_000 // a crafted file can't hang the app
+}
 
 const SESSION_TYPES = Object.keys(SESSION_DEFAULTS) as SessionType[]
 
@@ -133,7 +222,8 @@ function parseParsecJson(text: string): ImportResult {
     s.jumpSessionId = mapped
   })
   const macros = Array.isArray(data) ? [] : normalizeMacros(data?.macros)
-  return { groups: result, macros, skipped }
+  const secrets = !Array.isArray(data) && isEncryptedSecrets(data?.secrets) ? data.secrets : undefined
+  return { groups: result, macros, skipped, secrets, ids }
 }
 
 // ── MobaXterm (.mxtsessions / MobaXterm.ini) ──────────────────────────────

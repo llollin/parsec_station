@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import type { Session, SessionGroup } from '@/types'
-import { exportSessions, parseImport, decodeImportFile, EXPORT_FORMAT } from './sessionsIo'
+import {
+  exportSessions, parseImport, decodeImportFile, EXPORT_FORMAT,
+  collectSecrets, encryptSecrets, decryptSecrets, applySecrets, WrongPasswordError,
+} from './sessionsIo'
 
 const session = (over: Partial<Session>): Session => ({
   id: 's1', name: 'web', type: 'ssh', host: '10.0.0.1', port: 22, status: 'connected', ...over,
@@ -127,5 +130,37 @@ describe('decodeImportFile', () => {
     const decoded = decodeImportFile(cp1251.buffer)
     expect(decoded).toHaveLength(6)
     expect(decoded).not.toContain('�')
+  })
+})
+
+describe('passwords in exports', () => {
+  const groups: SessionGroup[] = [{
+    id: 'g', name: 'Prod', expanded: true, children: [],
+    sessions: [
+      session({ id: 'a', password: 'pw-a' }),
+      session({ id: 'b', host: '10.0.0.2', type: 'rdp', port: 3389, rdpOptions: { gatewayHost: 'gw', gatewayPassword: 'gw-b' } }),
+      session({ id: 'c', host: '10.0.0.3' }),
+    ],
+  }]
+
+  it('round-trips through the encrypted block and lands on the re-numbered sessions', async () => {
+    const enc = await encryptSecrets(collectSecrets(groups), 'export pass')
+    const json = exportSessions(groups, [], enc)
+    expect(json).not.toContain('pw-a')
+    expect(json).not.toContain('gw-b')
+
+    const result = parseImport(json)
+    expect(result.secrets).toBeDefined()
+    applySecrets(result, await decryptSecrets(result.secrets!, 'export pass'))
+    const [a, b, c] = allSessions(result.groups)
+    expect(a.id).not.toBe('a')
+    expect(a.password).toBe('pw-a')
+    expect(b.rdpOptions?.gatewayPassword).toBe('gw-b')
+    expect(c.password).toBeUndefined()
+  })
+
+  it('rejects a wrong password', async () => {
+    const enc = await encryptSecrets({ a: { password: 'x' } }, 'right')
+    await expect(decryptSecrets(enc, 'wrong')).rejects.toBeInstanceOf(WrongPasswordError)
   })
 })
