@@ -12,10 +12,9 @@
 // Upload everything from release/parsec/ to /opt/infra/releases/parsec/ on the
 // server (served as https://updates.llollin.ru/parsec/). Upload latest.json
 // last: the moment it appears, installed copies start downloading the update.
-import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { tauriBuild } from './tauri-build.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const BASE_URL = 'https://updates.llollin.ru/parsec/'
@@ -32,17 +31,12 @@ function fail(message) {
 if (!changelog[version]) fail(`src/whats-new.json has no entry for ${version} — describe the release first`)
 
 if (!process.argv.includes('--no-build')) {
-  const env = { ...process.env }
-  if (!env.TAURI_SIGNING_PRIVATE_KEY) {
-    const keyFile = join(homedir(), '.tauri', 'parsec.key')
-    if (!existsSync(keyFile)) fail(`No signing key: set TAURI_SIGNING_PRIVATE_KEY or put the key at ${keyFile}`)
-    env.TAURI_SIGNING_PRIVATE_KEY = readFileSync(keyFile, 'utf8')
-  }
-  env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ??= ''
-
   console.log(`Building Parsec ${version}…`)
-  const build = spawnSync('npx tauri build', { cwd: root, env, stdio: 'inherit', shell: true })
-  if (build.status !== 0) fail('tauri build failed')
+  try {
+    tauriBuild({ requireKey: true })
+  } catch (e) {
+    fail(e.message)
+  }
 }
 
 // Windows installer (NSIS). Other platforms get their own entries when built there.
