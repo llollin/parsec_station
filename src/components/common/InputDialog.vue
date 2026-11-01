@@ -135,6 +135,6 @@ onMounted(() => {
 }
 .idlg-btn--ghost { color: var(--text-secondary); }
 .idlg-btn--ghost:hover { color: var(--text-primary); background: var(--bg-hover); }
-.idlg-btn--primary { background: var(--accent-blue); color: #fff; }
+.idlg-btn--primary { background: var(--accent-blue); color: var(--accent-fg); }
 .idlg-btn--primary:hover { opacity: .85; }
 </style>

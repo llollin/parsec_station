@@ -19,6 +19,7 @@ export const HOTKEYS: { keys: string[]; labelKey: `hotkeys.${keyof MessageSchema
   { keys: ['Ctrl', 'Shift', 'B'],   labelKey: 'hotkeys.toggleSidebar' },
   { keys: ['F11'],                  labelKey: 'hotkeys.fullscreen'    },
   { keys: ['Ctrl', ','],            labelKey: 'hotkeys.settings'      },
+  { keys: ['F1'],                   labelKey: 'hotkeys.help'          },
 ]
 
 const isTauri = '__TAURI_INTERNALS__' in window
@@ -47,6 +48,13 @@ export function useHotkeys() {
   const ui   = useUiStore()
 
   function onKeyDown(e: KeyboardEvent) {
+    // F1 — help from anywhere, as in most desktop programs
+    if (e.key === 'F1' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+      e.preventDefault()
+      e.stopPropagation()
+      if (!ui.showHelp) ui.openHelp()
+      return
+    }
     if (e.key === 'F11' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
       e.preventDefault()
       toggleFullscreen().catch(console.warn)
@@ -71,7 +79,7 @@ export function useHotkeys() {
     }
 
     if (!e.shiftKey && isTypingTarget(e.target)) return
-    if (ui.showNewSession || ui.showSettings || ui.showKeys) return // a modal dialog owns the keyboard
+    if (ui.showNewSession || ui.showSettings || ui.showKeys || ui.showHelp || ui.showWhatsNew) return // a modal dialog owns the keyboard
 
     // e.code is the physical key: e.key would be 'и' for Ctrl+B in a Russian layout
     const action: Record<string, () => void> = {

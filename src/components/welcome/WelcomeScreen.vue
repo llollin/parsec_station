@@ -220,7 +220,7 @@ const shortcuts = HOTKEYS
   background: var(--bg-elevated);
   border: 1px solid var(--border-default);
   border-radius: var(--r-lg);
-  box-shadow: 0 0 28px rgba(56,139,253,.12);
+  box-shadow: 0 0 28px var(--accent-blue-glow);
   flex-shrink: 0;
 }
 .welcome__logo { width: 42px; height: 42px; }
@@ -275,7 +275,7 @@ const shortcuts = HOTKEYS
 
 .welcome__card--featured {
   border-color: var(--accent-blue-dim);
-  background: linear-gradient(135deg, var(--bg-sidebar) 0%, #1a2540 100%);
+  background: linear-gradient(135deg, var(--bg-sidebar) 0%, color-mix(in srgb, var(--accent-blue) 12%, var(--bg-sidebar)) 100%);
 }
 
 .qc-launch { display: flex; flex-direction: column; gap: 10px; }

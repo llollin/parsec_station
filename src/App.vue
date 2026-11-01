@@ -3,6 +3,8 @@
   <NewSessionDialog v-if="ui.showNewSession" />
   <SettingsDialog v-if="ui.showSettings" />
   <KeysDialog v-if="ui.showKeys" />
+  <HelpDialog v-if="ui.showHelp" />
+  <WhatsNewDialog v-if="ui.showWhatsNew" />
   <HostKeyDialog />
   <Toasts />
 </template>
@@ -15,19 +17,36 @@ import HostKeyDialog from '@/components/common/HostKeyDialog.vue'
 import Toasts from '@/components/common/Toasts.vue'
 import KeysDialog from '@/components/keys/KeysDialog.vue'
 import SettingsDialog from '@/components/settings/SettingsDialog.vue'
+import HelpDialog from '@/components/help/HelpDialog.vue'
+import WhatsNewDialog from '@/components/help/WhatsNewDialog.vue'
 import { useUiStore } from '@/stores/ui'
 import { useSessionsStore } from '@/stores/sessions'
 import { useHotkeys } from '@/composables/useHotkeys'
 import { useMacrosStore } from '@/stores/macros'
 import { useSettingsStore } from '@/stores/settings'
 import { useTabsStore } from '@/stores/tabs'
+import { useThemeStore } from '@/stores/theme'
+import { useUpdaterStore } from '@/stores/updater'
+import { APP_VERSION } from '@/appVersion'
 import { confirmDialog } from '@/utils/dialogs'
 import { t } from '@/i18n'
 
 const ui       = useUiStore()
 const sessions = useSessionsStore()
-// Applies the saved interface language before anything else renders
+// Applies the saved interface language and color scheme before anything else renders
 useSettingsStore()
+useThemeStore()
+
+const SEEN_VERSION_KEY = 'parsec.seenVersion'
+
+/** "What's new" once after an update; a fresh install just remembers its version. */
+function showWhatsNewOnce() {
+  try {
+    const seen = localStorage.getItem(SEEN_VERSION_KEY)
+    localStorage.setItem(SEEN_VERSION_KEY, APP_VERSION)
+    if (seen && seen !== APP_VERSION) ui.showWhatsNew = true
+  } catch { /* storage unavailable — skip the notice */ }
+}
 
 useHotkeys()
 
@@ -53,5 +72,7 @@ onMounted(async () => {
   }
   sessions.loadFromFile()
   useMacrosStore().load()
+  showWhatsNewOnce()
+  useUpdaterStore().startAutoCheck()
 })
 </script>

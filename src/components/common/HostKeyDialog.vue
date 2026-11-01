@@ -171,7 +171,7 @@ onUnmounted(() => {
 }
 .hkdlg-btn--ghost { color: var(--text-secondary); }
 .hkdlg-btn--ghost:hover { color: var(--text-primary); background: var(--bg-hover); }
-.hkdlg-btn--primary { background: var(--accent-blue); color: #fff; }
+.hkdlg-btn--primary { background: var(--accent-blue); color: var(--accent-fg); }
 .hkdlg-btn--primary:hover { opacity: .85; }
 
 .mono { font-family: var(--font-mono); font-size: 11px; }

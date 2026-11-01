@@ -1026,7 +1026,7 @@ const tab = props.tab
 }
 .cred-btn--ghost { color: var(--text-secondary); }
 .cred-btn--ghost:hover { color: var(--text-primary); background: var(--bg-hover); }
-.cred-btn--primary { background: var(--accent-blue); color: #fff; }
+.cred-btn--primary { background: var(--accent-blue); color: var(--accent-fg); }
 .cred-btn--primary:hover { opacity: .85; }
 
 /* Rename overlay */

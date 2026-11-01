@@ -25,6 +25,14 @@
       </button>
       <button
         class="actbar__btn"
+        :class="{ 'actbar__btn--active': ui.showHelp }"
+        :title="t('panels.helpHotkey')"
+        @click="ui.openHelp()"
+      >
+        <CircleHelpIcon :size="18" />
+      </button>
+      <button
+        class="actbar__btn"
         :class="{ 'actbar__btn--active': ui.showSettings }"
         :title="t('panels.settingsHotkey')"
         @click="ui.showSettings = true"
@@ -38,7 +46,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ServerIcon, FolderOpenIcon, SettingsIcon, ZapIcon, KeyRoundIcon } from 'lucide-vue-next'
+import { ServerIcon, FolderOpenIcon, SettingsIcon, ZapIcon, KeyRoundIcon, CircleHelpIcon } from 'lucide-vue-next'
 import { useUiStore, type ActivityPanel } from '@/stores/ui'
 import { useSessionsStore } from '@/stores/sessions'
 import { useI18n } from 'vue-i18n'

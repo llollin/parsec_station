@@ -2124,6 +2124,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(SshState(Arc::new(Mutex::new(HashMap::new()))))
         .manage(KbdState(Arc::new(Mutex::new(HashMap::new()))))
         .manage(RdpState(Arc::new(Mutex::new(HashMap::new()))))

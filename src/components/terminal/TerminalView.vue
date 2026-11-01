@@ -199,6 +199,8 @@ import { useTabsStore } from '@/stores/tabs'
 import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
+import { useThemeStore } from '@/stores/theme'
+import { xtermTheme } from '@/utils/colorSchemes'
 import { buildSshConfig } from '@/utils/sshConfig'
 import { OutputHighlighter } from '@/utils/termHighlight'
 import { registerTerminal, sendToTerminal } from '@/composables/terminalRegistry'
@@ -214,6 +216,7 @@ const tabs     = useTabsStore()
 const sessions = useSessionsStore()
 const { settings } = useSettingsStore()
 const ui = useUiStore()
+const theme = useThemeStore()
 const { t } = useI18n()
 
 const termEl    = ref<HTMLElement>()
@@ -330,28 +333,7 @@ function createTerminal() {
   if (!termEl.value) return
 
   term = new Terminal({
-    theme: {
-      background:    '#0d1117',
-      foreground:    '#cdd9e5',
-      cursor:        '#cdd9e5',
-      cursorAccent:  '#0d1117',
-      black:         '#484f58',
-      red:           '#ff7b72',
-      green:         '#3fb950',
-      yellow:        '#d29922',
-      blue:          '#58a6ff',
-      magenta:       '#bc8cff',
-      cyan:          '#39c5cf',
-      white:         '#b1bac4',
-      brightBlack:   '#6e7681',
-      brightRed:     '#ffa198',
-      brightGreen:   '#56d364',
-      brightYellow:  '#e3b341',
-      brightBlue:    '#79c0ff',
-      brightMagenta: '#d2a8ff',
-      brightCyan:    '#56d4dd',
-      brightWhite:   '#f0f6fc',
-    },
+    theme: xtermTheme(theme.active),
     fontFamily:  settings.fontFamily,
     fontSize:    fontSize.value,
     lineHeight:  1.2,
@@ -714,6 +696,10 @@ watch(
     nextTick(() => fitAddon?.fit())
   },
 )
+
+watch(() => theme.active, (scheme) => {
+  if (term) term.options.theme = xtermTheme(scheme)
+})
 
 // Re-fit when this tab becomes visible (active, or shown in a tile)
 watch(
@@ -1104,6 +1090,6 @@ watch(
 }
 .cred-btn--ghost   { color: var(--text-secondary); }
 .cred-btn--ghost:hover { color: var(--text-primary); background: var(--bg-hover); }
-.cred-btn--primary { background: var(--accent-blue); color: #fff; }
+.cred-btn--primary { background: var(--accent-blue); color: var(--accent-fg); }
 .cred-btn--primary:hover { opacity: .85; }
 </style>

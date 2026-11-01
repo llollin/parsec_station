@@ -314,7 +314,7 @@ onMounted(async () => {
   font-size: 13px;
   font-weight: 500;
 }
-.btn--primary { background: var(--accent-blue); color: #fff; }
+.btn--primary { background: var(--accent-blue); color: var(--accent-fg); }
 .btn--primary:hover:not(:disabled) { opacity: .85; }
 .btn--primary:disabled { opacity: .5; }
 .gen-btn { display: flex; align-items: center; gap: 6px; margin-top: 12px; margin-left: auto; }

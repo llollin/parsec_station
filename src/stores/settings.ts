@@ -7,6 +7,12 @@ const STORAGE_KEY = 'parsec.settings'
 export interface AppSettings {
   /** Interface language */
   language: LanguagePref
+  /** Color scheme id, or 'system' to follow the OS theme */
+  colorScheme: string
+  /** Schemes used by 'system' for a dark and a light OS theme */
+  systemSchemes: { dark: string; light: string }
+  /** Check for a new version on start and every few hours */
+  checkUpdates: boolean
   /** Terminal */
   fontSize: number
   fontFamily: string
@@ -39,6 +45,9 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   language: 'auto',
+  colorScheme: 'dark',
+  systemSchemes: { dark: 'dark', light: 'light' },
+  checkUpdates: true,
   fontSize: 13,
   fontFamily: '"JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace',
   cursorBlink: true,
@@ -58,12 +67,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
   logDir: '',
 }
 
+/** A deep copy: nested defaults (systemSchemes) must not be shared with the live settings */
+const defaults = (): AppSettings => structuredClone(DEFAULT_SETTINGS)
+
 function load(): AppSettings {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')
-    return { ...DEFAULT_SETTINGS, ...(saved && typeof saved === 'object' ? saved : {}) }
+    return { ...defaults(), ...(saved && typeof saved === 'object' ? saved : {}) }
   } catch {
-    return { ...DEFAULT_SETTINGS }
+    return defaults()
   }
 }
 
@@ -81,7 +93,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   // Mutate in place: components hold a reference to this object
   function reset() {
-    Object.assign(settings.value, DEFAULT_SETTINGS)
+    Object.assign(settings.value, defaults())
   }
 
   return { settings, reset }

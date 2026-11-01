@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import type { SessionType } from '@/types'
 import type { SessionSort, SessionGroupBy } from '@/utils/sessionView'
+import type { HelpPageId } from '@/help'
 
 export interface Toast { id: number; text: string; kind: 'info' | 'success' | 'error' }
 
@@ -37,6 +38,9 @@ export const useUiStore = defineStore('ui', () => {
   const showNewSession = ref(false)
   const showSettings   = ref(false)
   const showKeys       = ref(false)
+  const showHelp       = ref(false)
+  const helpPage       = ref<HelpPageId>('start')
+  const showWhatsNew   = ref(false)
   const showFilePanel  = ref(false)
   const sidebarWidth   = ref(loadSidebarWidth())
   const editSessionId  = ref<string | null>(null)
@@ -108,6 +112,11 @@ export const useUiStore = defineStore('ui', () => {
     showNewSession.value = true
   }
 
+  function openHelp(page: HelpPageId = 'start') {
+    helpPage.value = page
+    showHelp.value = true
+  }
+
   function openNewSession(type?: SessionType) {
     editSessionId.value = null
     presetType.value = type ?? null
@@ -115,9 +124,9 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   return {
-    sidebarOpen, activePanel, showNewSession, showSettings, showKeys, showFilePanel, sidebarWidth, editSessionId, presetType, presetGroup, pendingRenameGroupId,
+    sidebarOpen, activePanel, showNewSession, showSettings, showKeys, showHelp, helpPage, showWhatsNew, showFilePanel, sidebarWidth, editSessionId, presetType, presetGroup, pendingRenameGroupId,
     sessionSort, sessionGroupBy, collapsedVirtual, toasts, tileTabs, multiExec,
     toast,
-    toggleSidebar, setPanel, setSidebarWidth, showFileBrowser, openEditSession, openNewSession, toggleVirtualGroup,
+    toggleSidebar, setPanel, setSidebarWidth, showFileBrowser, openEditSession, openNewSession, openHelp, toggleVirtualGroup,
   }
 })

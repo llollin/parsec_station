@@ -263,6 +263,6 @@ function saveDraft() {
 .medit__btn { height: 30px; padding: 0 14px; border-radius: var(--r-sm); font-size: 12px; font-weight: 500; }
 .medit__btn--ghost { color: var(--text-secondary); }
 .medit__btn--ghost:hover { color: var(--text-primary); background: var(--bg-hover); }
-.medit__btn--primary { background: var(--accent-blue); color: #fff; }
+.medit__btn--primary { background: var(--accent-blue); color: var(--accent-fg); }
 .medit__btn--primary:disabled { opacity: .4; cursor: not-allowed; }
 </style>

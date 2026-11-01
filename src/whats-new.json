@@ -1,0 +1,16 @@
+{
+  "0.1.0": {
+    "ru": [
+      { "title": "Цветовые схемы", "desc": "Светлая схема, One Dark, Dracula, Nord, Solarized, Catppuccin и другие; режим «Как в системе»." },
+      { "title": "Темы VS Code", "desc": "Цветовую тему из расширения VS Code можно импортировать как схему." },
+      { "title": "Справка", "desc": "Справка с поиском открывается по F1 и кнопкой на панели слева." },
+      { "title": "Автоматические обновления", "desc": "Parsec сам находит новую версию и обновляется по одной кнопке." }
+    ],
+    "en": [
+      { "title": "Color schemes", "desc": "A light scheme, One Dark, Dracula, Nord, Solarized, Catppuccin and more; \"As in the system\" mode." },
+      { "title": "VS Code themes", "desc": "A color theme from a VS Code extension can be imported as a scheme." },
+      { "title": "Help", "desc": "Searchable help opens with F1 and from the button on the left bar." },
+      { "title": "Automatic updates", "desc": "Parsec finds a new version by itself and updates with one click." }
+    ]
+  }
+}

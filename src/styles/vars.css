@@ -23,6 +23,8 @@
   --accent-blue:     #388bfd;
   --accent-blue-dim: #1f4d8c;
   --accent-blue-glow: #388bfd33;
+  /* Text on an accent-colored background */
+  --accent-fg:       #ffffff;
 
   /* ── Semantic ── */
   --color-success: #2ea043;

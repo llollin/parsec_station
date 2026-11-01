@@ -1012,7 +1012,7 @@ function saveAndConnect() {
 .btn--secondary:hover { border-color: var(--border-emphasis); background: var(--bg-hover); }
 
 .btn--primary {
-  color: #fff;
+  color: var(--accent-fg);
   background: var(--accent-blue);
 }
 .btn--primary:hover:not(:disabled) { opacity: .85; }

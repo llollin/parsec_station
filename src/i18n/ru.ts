@@ -84,6 +84,20 @@ const ru: MessageSchema = {
     logSessions: 'Записывать вывод каждой терминальной сессии в журнал',
     logDir: 'Папка журналов',
     autoShowFiles: 'Показывать файлы сервера в боковой панели при подключении SSH-терминала',
+    appearance: 'Оформление',
+    schemeSystem: 'Как в системе',
+    schemeDark: 'Тёмная',
+    schemeLight: 'Светлая',
+    systemDark: 'При тёмной теме системы',
+    systemLight: 'При светлой теме системы',
+    importVscode: 'Импорт темы VS Code…',
+    importVscodeHint: 'Файл .json цветовой темы из расширения VS Code (папка themes расширения в ~/.vscode/extensions).',
+    deleteScheme: 'Удалить тему {name}',
+    imported: 'Импортированные',
+    updates: 'Обновления',
+    checkUpdates: 'Проверять обновления автоматически',
+    checkNow: 'Проверить сейчас',
+    currentVersion: 'Версия {version}',
     reset: 'Сбросить настройки',
   },
 
@@ -96,6 +110,7 @@ const ru: MessageSchema = {
     toggleSidebar: 'Показать/скрыть боковую панель',
     fullscreen: 'Полноэкранный режим',
     settings: 'Настройки',
+    help: 'Справка',
   },
 
   titleBar: {
@@ -109,6 +124,7 @@ const ru: MessageSchema = {
     fileManager: 'Файловый менеджер',
     macros: 'Макросы',
     settingsHotkey: 'Настройки (Ctrl+,)',
+    helpHotkey: 'Справка (F1)',
   },
 
   tabBar: {
@@ -581,6 +597,61 @@ const ru: MessageSchema = {
     uptimeS: '{s} с',
     uptimeMS: '{m} мин {s} с',
     uptimeHM: '{h} ч {m} мин',
+  },
+
+  theme: {
+    importDialog: 'Цветовая тема VS Code',
+    vscodeFilter: 'Тема VS Code',
+    notJson: 'Файл не похож на тему VS Code: это не JSON',
+    includeUnreadable: 'Не удалось прочитать подключённую тему {path}',
+    onlyInclude: 'Тема только ссылается на другую (include) — откройте файл с самими цветами',
+    noColors: 'В файле нет цветов темы (colors / tokenColors)',
+    importFailed: 'Тема не импортирована: {error}',
+    imported: 'Тема «{name}» добавлена',
+  },
+
+  updates: {
+    checking: 'Проверка обновлений…',
+    upToDate: 'У вас последняя версия',
+    found: 'Доступна версия {version}',
+    unavailable: 'Обновления работают только в установленной программе',
+    checkFailed: 'Не удалось проверить обновления: {error}',
+    downloadTitle: 'Скачать версию {version}',
+    downloading: 'Загрузка обновления: {n}%',
+    downloadingUnknown: 'Загрузка обновления…',
+    ready: 'Перезапустить и обновить',
+    readyTitle: 'Установить версию {version} и перезапустить Parsec',
+    restart: 'Перезапустить',
+    confirmRestart: 'Перезапустить Parsec для обновления? {n} сессия подключена и будет закрыта. | Перезапустить Parsec для обновления? {n} сессии подключены и будут закрыты. | Перезапустить Parsec для обновления? {n} сессий подключено, они будут закрыты.',
+    downloadFailed: 'Не удалось скачать обновление: {error}',
+    installFailed: 'Не удалось установить обновление: {error}',
+  },
+
+  help: {
+    title: 'Справка',
+    search: 'Поиск по справке',
+    matches: '{i} из {n} · Enter — дальше',
+    noMatches: 'Ничего не найдено',
+    nothingFor: 'По запросу «{query}» ничего нет. Попробуйте другое слово — например, название кнопки или протокола.',
+    version: 'Версия {version}',
+    checkUpdates: 'Проверить обновления',
+    whatsNew: 'Что нового',
+    shortcuts: 'Горячие клавиши',
+    about: 'О программе',
+    description: 'Менеджер удалённых подключений: SSH, SFTP, FTP, RDP, VNC, Telnet, COM-порты и локальная командная строка в одном окне.',
+    site: 'Сайт',
+    writeUs: 'Написать нам',
+    builtWith: 'Сделано на',
+    checking: 'Проверка…',
+    upToDate: 'Последняя версия',
+    available: 'Доступна версия {version} — скачайте её кнопкой в заголовке окна',
+  },
+
+  whatsNew: {
+    title: 'Что нового в Parsec',
+    fallbackTitle: 'Улучшения',
+    fallbackText: 'Обновление содержит исправления и новые возможности.',
+    continue: 'Продолжить',
   },
 
   // @section-end

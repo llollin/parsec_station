@@ -18,6 +18,9 @@
     "dialog:allow-confirm",
     "os:allow-platform",
     "shell:allow-spawn",
-    "shell:allow-kill"
+    "shell:allow-kill",
+    "shell:allow-open",
+    "updater:default",
+    "process:allow-restart"
   ]
 }

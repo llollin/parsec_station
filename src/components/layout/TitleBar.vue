@@ -10,6 +10,36 @@
     <div class="titlebar__drag-region" />
 
     <div class="titlebar__right">
+      <!-- Update: found → download on click → restart to install, as in Tentacle -->
+      <button
+        v-if="updater.status === 'ready'"
+        class="titlebar__update titlebar__update--ready"
+        :title="t('updates.readyTitle', { version: updater.version })"
+        @click="updater.install()"
+      >
+        <RefreshCwIcon :size="12" />
+        {{ t('updates.ready') }}
+      </button>
+      <div
+        v-else-if="updater.status === 'downloading'"
+        class="titlebar__progress"
+        :title="updater.progress === null ? t('updates.downloadingUnknown') : t('updates.downloading', { n: updater.progress })"
+      >
+        <div class="titlebar__progress-bar">
+          <div class="titlebar__progress-fill" :style="{ width: (updater.progress ?? 100) + '%' }" />
+        </div>
+        <span v-if="updater.progress !== null">{{ updater.progress }}%</span>
+      </div>
+      <button
+        v-else-if="updater.status === 'available'"
+        class="titlebar__update"
+        :title="t('updates.downloadTitle', { version: updater.version })"
+        @click="updater.download()"
+      >
+        <DownloadIcon :size="12" />
+        v{{ updater.version }}
+      </button>
+
       <button class="titlebar__wc-btn" @click="ui.showNewSession = true">
         <ZapIcon :size="12" />
         {{ t('titleBar.quickConnect') }}
@@ -25,12 +55,14 @@
 </template>
 
 <script setup lang="ts">
-import { ZapIcon, MinusIcon, SquareIcon, XIcon } from 'lucide-vue-next'
+import { ZapIcon, MinusIcon, SquareIcon, XIcon, DownloadIcon, RefreshCwIcon } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '@/stores/ui'
+import { useUpdaterStore } from '@/stores/updater'
 import logoUrl from '@/assets/logo.png'
 
 const ui = useUiStore()
+const updater = useUpdaterStore()
 const { t } = useI18n()
 
 const isTauri = '__TAURI_INTERNALS__' in window
@@ -111,13 +143,49 @@ async function winClose() {
   height: 24px;
   padding: 0 10px;
   background: var(--accent-blue);
-  color: #fff;
+  color: var(--accent-fg);
   border-radius: var(--r-sm);
   font-size: 12px;
   font-weight: 500;
   transition: opacity var(--ease-fast);
 }
 .titlebar__wc-btn:hover { opacity: .85; }
+
+.titlebar__update {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  margin-right: 8px;
+  border: 1px solid var(--color-success);
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-success);
+  transition: background var(--ease-fast);
+}
+.titlebar__update:hover { background: color-mix(in srgb, var(--color-success) 15%, transparent); }
+.titlebar__update--ready { background: var(--color-success); color: #fff; }
+.titlebar__update--ready:hover { background: var(--color-success); opacity: .85; }
+
+.titlebar__progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 10px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.titlebar__progress-bar {
+  width: 70px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--bg-hover);
+}
+.titlebar__progress-fill { height: 100%; background: var(--color-success); transition: width 200ms ease; }
 
 .titlebar__controls {
   display: flex;

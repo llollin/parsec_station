@@ -3,6 +3,9 @@ node_modules/
 dist/
 build/
 
+# Release files for the update server (npm run release)
+release/
+
 # Rust / Tauri
 src-tauri/target/
 *.log

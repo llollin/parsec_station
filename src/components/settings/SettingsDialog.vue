@@ -26,6 +26,74 @@
           </section>
 
           <section class="section">
+            <h3 class="section__title">{{ t('settings.appearance') }}</h3>
+            <div class="schemes">
+              <button
+                type="button"
+                class="scheme"
+                :class="{ 'scheme--on': s.colorScheme === 'system' }"
+                @click="s.colorScheme = 'system'"
+              >
+                <span class="scheme__sample scheme__sample--split">
+                  <span v-for="half in [systemDark, systemLight]" :key="half.id" class="scheme__half" :style="sampleStyle(half)">
+                    <span class="scheme__lines">
+                      <span class="scheme__line scheme__line--text" />
+                      <span class="scheme__line scheme__line--muted" />
+                      <span class="scheme__accent scheme__accent--inline" />
+                    </span>
+                  </span>
+                </span>
+                <span class="scheme__name">{{ t('settings.schemeSystem') }}</span>
+              </button>
+              <button
+                v-for="sc in schemes"
+                :key="sc.id"
+                type="button"
+                class="scheme"
+                :class="{ 'scheme--on': s.colorScheme === sc.id }"
+                :title="schemeLabel(sc)"
+                @click="s.colorScheme = sc.id"
+              >
+                <span class="scheme__sample" :style="sampleStyle(sc)">
+                  <span class="scheme__side" />
+                  <span class="scheme__lines">
+                    <span class="scheme__line scheme__line--text" />
+                    <span class="scheme__line scheme__line--muted" />
+                    <span class="scheme__dots"><i class="d-ok" /><i class="d-warn" /><i class="d-err" /></span>
+                  </span>
+                  <span class="scheme__accent" />
+                </span>
+                <span class="scheme__name">{{ schemeLabel(sc) }}</span>
+                <span
+                  v-if="sc.custom"
+                  class="scheme__del"
+                  role="button"
+                  :title="t('settings.deleteScheme', { name: sc.label })"
+                  @click.stop="theme.deleteCustomScheme(sc.id)"
+                ><XIcon :size="11" /></span>
+              </button>
+            </div>
+            <div v-if="s.colorScheme === 'system'" class="grid grid--mt">
+              <label class="field">
+                <span class="field__label">{{ t('settings.systemDark') }}</span>
+                <select class="field__input" :value="s.systemSchemes.dark" @change="pickSystem('dark', $event)">
+                  <option v-for="sc in schemesOf('dark')" :key="sc.id" :value="sc.id">{{ schemeLabel(sc) }}</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field__label">{{ t('settings.systemLight') }}</span>
+                <select class="field__input" :value="s.systemSchemes.light" @change="pickSystem('light', $event)">
+                  <option v-for="sc in schemesOf('light')" :key="sc.id" :value="sc.id">{{ schemeLabel(sc) }}</option>
+                </select>
+              </label>
+            </div>
+            <div class="import-row">
+              <button class="btn btn--ghost btn--sm" type="button" @click="theme.importVscodeTheme()">{{ t('settings.importVscode') }}</button>
+              <span class="field__hint">{{ t('settings.importVscodeHint') }}</span>
+            </div>
+          </section>
+
+          <section class="section">
             <h3 class="section__title">{{ t('settings.terminal') }}</h3>
             <div class="grid">
               <label class="field">
@@ -125,6 +193,23 @@
               </label>
             </div>
           </section>
+
+          <section class="section">
+            <h3 class="section__title">{{ t('settings.updates') }}</h3>
+            <div class="update-row">
+              <label class="check">
+                <input v-model="s.checkUpdates" type="checkbox" />
+                {{ t('settings.checkUpdates') }}
+              </label>
+              <span class="update-row__version">{{ t('settings.currentVersion', { version: APP_VERSION }) }}</span>
+              <button
+                class="btn btn--ghost btn--sm"
+                type="button"
+                :disabled="updater.status === 'checking'"
+                @click="updater.checkNow(true)"
+              >{{ updater.status === 'checking' ? t('updates.checking') : t('settings.checkNow') }}</button>
+            </div>
+          </section>
         </div>
 
         <div class="dialog__footer">
@@ -137,7 +222,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useBackdropClose } from '@/composables/useBackdropClose'
@@ -147,6 +232,10 @@ import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { logDir } from '@/composables/sessionLog'
+import { useThemeStore } from '@/stores/theme'
+import { useUpdaterStore } from '@/stores/updater'
+import { getColorScheme, schemePreview, type ColorScheme, type SchemeKind } from '@/utils/colorSchemes'
+import { APP_VERSION } from '@/appVersion'
 
 const { t } = useI18n()
 
@@ -163,6 +252,32 @@ const settingsStore = useSettingsStore()
 const { settings: s } = storeToRefs(settingsStore)
 const ui = useUiStore()
 const backdrop = useBackdropClose(close)
+const theme = useThemeStore()
+const updater = useUpdaterStore()
+
+const schemes = computed(() => [...theme.builtIn, ...theme.customSchemes])
+const schemesOf = (kind: SchemeKind) => schemes.value.filter(sc => sc.kind === kind)
+const systemDark = computed(() => getColorScheme(s.value.systemSchemes.dark))
+const systemLight = computed(() => getColorScheme(s.value.systemSchemes.light))
+
+function schemeLabel(sc: ColorScheme): string {
+  if (sc.id === 'dark') return t('settings.schemeDark')
+  if (sc.id === 'light') return t('settings.schemeLight')
+  return sc.label
+}
+
+/** The sample card paints itself with the scheme's colors, not the ones on screen */
+function sampleStyle(sc: ColorScheme) {
+  const p = schemePreview(sc)
+  return {
+    '--p-bg': p.bg, '--p-surface': p.surface, '--p-border': p.border, '--p-text': p.text,
+    '--p-muted': p.muted, '--p-accent': p.accent, '--p-ok': p.success, '--p-warn': p.warning, '--p-err': p.danger,
+  }
+}
+
+function pickSystem(kind: SchemeKind, e: Event) {
+  theme.setSystemScheme(kind, (e.target as HTMLSelectElement).value)
+}
 
 function close() {
   ui.showSettings = false
@@ -300,6 +415,74 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 }
 .btn--ghost { color: var(--text-secondary); }
 .btn--ghost:hover { color: var(--text-primary); background: var(--bg-hover); }
-.btn--primary { background: var(--accent-blue); color: #fff; }
+.btn--primary { background: var(--accent-blue); color: var(--accent-fg); }
+.btn--sm { height: 28px; padding: 0 12px; font-size: 12px; border: 1px solid var(--border-default); }
+.btn:disabled { opacity: .6; }
+.grid--mt { margin-top: 12px; }
+
+.schemes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.scheme {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 5px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-md);
+  text-align: left;
+  transition: border-color var(--ease-fast), background var(--ease-fast);
+}
+.scheme:hover { background: var(--bg-hover); }
+.scheme--on { border-color: var(--accent-blue); box-shadow: 0 0 0 1px var(--accent-blue); }
+.scheme__sample {
+  position: relative;
+  display: flex;
+  height: 44px;
+  overflow: hidden;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--p-border);
+  background: var(--p-bg);
+}
+.scheme__sample--split { border-color: var(--border-default); }
+.scheme__half { position: relative; flex: 1; display: flex; background: var(--p-bg); }
+.scheme__side { width: 26%; background: var(--p-surface); border-right: 1px solid var(--p-border); }
+.scheme__accent--inline { position: static; display: block; }
+.scheme__lines { flex: 1; display: flex; flex-direction: column; gap: 5px; padding: 7px 6px; }
+.scheme__line { display: block; height: 4px; border-radius: 2px; }
+.scheme__line--text { width: 80%; background: var(--p-text); }
+.scheme__line--muted { width: 55%; background: var(--p-muted); }
+.scheme__dots { display: flex; gap: 3px; }
+.scheme__dots i { width: 5px; height: 5px; border-radius: 50%; }
+.d-ok { background: var(--p-ok); }
+.d-warn { background: var(--p-warn); }
+.d-err { background: var(--p-err); }
+.scheme__accent { position: absolute; right: 6px; bottom: 6px; width: 14px; height: 7px; border-radius: 2px; background: var(--p-accent); }
+.scheme__name {
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.scheme--on .scheme__name { color: var(--text-primary); }
+.scheme__del {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+.scheme:hover .scheme__del { display: flex; }
+.scheme__del:hover { color: var(--color-danger); }
+.import-row { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 10px; }
+
+.update-row { display: flex; align-items: center; gap: 12px; }
+.update-row__version { margin-left: auto; font-size: 12px; color: var(--text-muted); }
 .btn--primary:hover { opacity: .85; }
 </style>

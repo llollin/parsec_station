@@ -168,7 +168,7 @@ function rate(mbps: number | null) {
   padding: 0 8px;
   flex-shrink: 0;
   font-size: 11px;
-  color: rgba(255,255,255,.85);
+  color: color-mix(in srgb, var(--accent-fg) 85%, transparent);
 }
 
 .statusbar__left,
@@ -189,7 +189,7 @@ function rate(mbps: number | null) {
   transition: background var(--ease-fast);
   white-space: nowrap;
 }
-.statusbar__item:hover { background: rgba(255,255,255,.15); }
+.statusbar__item:hover { background: color-mix(in srgb, var(--accent-fg) 15%, transparent); }
 
 .statusbar__item--connections { cursor: pointer; font-weight: 500; }
 
@@ -208,7 +208,7 @@ function rate(mbps: number | null) {
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 8px;
-  background: rgba(255,255,255,.2);
+  background: color-mix(in srgb, var(--accent-fg) 20%, transparent);
   letter-spacing: .04em;
 }
 
@@ -220,20 +220,20 @@ function rate(mbps: number | null) {
   width: 1px;
   height: 12px;
   margin: 0 3px;
-  background: rgba(255,255,255,.3);
+  background: color-mix(in srgb, var(--accent-fg) 30%, transparent);
 }
 .statusbar__num { font-variant-numeric: tabular-nums; }
 .statusbar__meter {
   width: 28px;
   height: 5px;
   border-radius: 3px;
-  background: rgba(255,255,255,.25);
+  background: color-mix(in srgb, var(--accent-fg) 25%, transparent);
   overflow: hidden;
 }
 .statusbar__meter > span {
   display: block;
   height: 100%;
-  background: #fff;
+  background: var(--accent-fg);
   transition: width 400ms ease;
 }
 .statusbar__up { color: #7ee787; }

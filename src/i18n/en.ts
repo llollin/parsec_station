@@ -88,6 +88,20 @@ const en = {
     logSessions: 'Save the output of every terminal session to a log file',
     logDir: 'Log folder',
     autoShowFiles: 'Show the server files in the sidebar when an SSH terminal connects',
+    appearance: 'Appearance',
+    schemeSystem: 'As in the system',
+    schemeDark: 'Dark',
+    schemeLight: 'Light',
+    systemDark: 'With a dark system theme',
+    systemLight: 'With a light system theme',
+    importVscode: 'Import a VS Code theme…',
+    importVscodeHint: 'A color theme .json file from a VS Code extension (the themes folder of the extension in ~/.vscode/extensions).',
+    deleteScheme: 'Delete theme {name}',
+    imported: 'Imported',
+    updates: 'Updates',
+    checkUpdates: 'Check for updates automatically',
+    checkNow: 'Check now',
+    currentVersion: 'Version {version}',
     reset: 'Reset to defaults',
   },
 
@@ -100,6 +114,7 @@ const en = {
     toggleSidebar: 'Toggle sidebar',
     fullscreen: 'Fullscreen',
     settings: 'Settings',
+    help: 'Help',
   },
 
   titleBar: {
@@ -113,6 +128,7 @@ const en = {
     fileManager: 'File Manager',
     macros: 'Macros',
     settingsHotkey: 'Settings (Ctrl+,)',
+    helpHotkey: 'Help (F1)',
   },
 
   tabBar: {
@@ -586,6 +602,61 @@ const en = {
     uptimeS: '{s}s',
     uptimeMS: '{m}m {s}s',
     uptimeHM: '{h}h {m}m',
+  },
+
+  theme: {
+    importDialog: 'VS Code color theme',
+    vscodeFilter: 'VS Code theme',
+    notJson: 'This doesn’t look like a VS Code theme: the file is not JSON',
+    includeUnreadable: 'Can’t read the included theme {path}',
+    onlyInclude: 'The theme only refers to another one (include) — open the file with the colors themselves',
+    noColors: 'The file has no theme colors (colors / tokenColors)',
+    importFailed: 'Theme not imported: {error}',
+    imported: 'Theme “{name}” added',
+  },
+
+  updates: {
+    checking: 'Checking for updates…',
+    upToDate: 'You have the latest version',
+    found: 'Version {version} is available',
+    unavailable: 'Updates work only in the installed app',
+    checkFailed: 'Could not check for updates: {error}',
+    downloadTitle: 'Download version {version}',
+    downloading: 'Downloading the update: {n}%',
+    downloadingUnknown: 'Downloading the update…',
+    ready: 'Restart to update',
+    readyTitle: 'Install version {version} and restart Parsec',
+    restart: 'Restart',
+    confirmRestart: 'Restart Parsec to update? {n} session is connected and will be closed. | Restart Parsec to update? {n} sessions are connected and will be closed.',
+    downloadFailed: 'Could not download the update: {error}',
+    installFailed: 'Could not install the update: {error}',
+  },
+
+  help: {
+    title: 'Help',
+    search: 'Search help',
+    matches: '{i} of {n} · Enter for next',
+    noMatches: 'Nothing found',
+    nothingFor: 'Nothing about “{query}”. Try another word — a button name or a protocol, for example.',
+    version: 'Version {version}',
+    checkUpdates: 'Check for updates',
+    whatsNew: 'What’s new',
+    shortcuts: 'Keyboard shortcuts',
+    about: 'About',
+    description: 'Remote connection manager: SSH, SFTP, FTP, RDP, VNC, Telnet, serial ports and a local shell in one window.',
+    site: 'Website',
+    writeUs: 'Write to us',
+    builtWith: 'Built with',
+    checking: 'Checking…',
+    upToDate: 'Latest version',
+    available: 'Version {version} is available — download it with the button in the title bar',
+  },
+
+  whatsNew: {
+    title: 'What’s new in Parsec',
+    fallbackTitle: 'Improvements',
+    fallbackText: 'This update brings fixes and new features.',
+    continue: 'Continue',
   },
 
   // @section-end

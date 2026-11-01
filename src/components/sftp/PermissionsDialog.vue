@@ -111,7 +111,7 @@ onMounted(() => octalEl.value?.select())
 .pdlg__btn { height: 28px; padding: 0 14px; border-radius: var(--r-sm); font-size: 12px; }
 .pdlg__btn--ghost { color: var(--text-secondary); }
 .pdlg__btn--ghost:hover { background: var(--bg-hover); color: var(--text-primary); }
-.pdlg__btn--primary { background: var(--accent-blue); color: #fff; }
+.pdlg__btn--primary { background: var(--accent-blue); color: var(--accent-fg); }
 .pdlg__btn--primary:disabled { opacity: .5; }
 .mono { font-family: var(--font-mono); }
 </style>
