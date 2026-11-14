@@ -41,6 +41,7 @@
           :path="path"
           :entries="entries"
           :loading="loading"
+          :error="listError"
           :active="true"
           :os-drop-id="`sidebar:${source.sessionId}`"
           :menu="remoteMenu"
@@ -148,6 +149,8 @@ import { useTabsStore } from '@/stores/tabs'
 import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
 import { remoteFs, planUpload, planDownload, joinRemote, remoteParent, type TransferStep } from '@/utils/remoteFs'
+import { loadSessionFolders, rememberSessionFolder } from '@/utils/sessionFolders'
+import { isDeadSession } from '@/utils/deadSession'
 import { openRemoteFile, forgetRemoteFiles } from '@/composables/remoteEdit'
 import type { Tab } from '@/types'
 
@@ -175,6 +178,7 @@ const panelRef = ref<InstanceType<typeof FilePanel>>()
 const path     = ref('')
 const entries  = ref<FileEntry[]>([])
 const loading  = ref(false)
+const listError = ref('')
 const busy     = ref(false)
 
 // sidebar SSH-sftp session lifecycle
@@ -203,10 +207,11 @@ function fsOf(s: Source) {
 
 // ── connection (only for sidebar SSH sessions) ─────────────────────────────────
 
-async function ensureSidebarSession(s: Source): Promise<boolean> {
+async function ensureSidebarSession(s: Source, force = false): Promise<boolean> {
   if (!s.isSidebar || !hasTauri) return true
   const baseId = s.tab.id
-  if (sbConnected.has(baseId)) return true
+  if (!force && sbConnected.has(baseId)) return true
+  sbConnected.delete(baseId)
 
   connState.value = 'connecting'
   connError.value = ''
@@ -264,21 +269,24 @@ async function reload(reconnect = false) {
   const s = source.value
   if (!s) return
   if (s.isSidebar) {
-    if (reconnect) sbConnected.delete(s.tab.id)
-    const ok = await ensureSidebarSession(s)
+    const ok = await ensureSidebarSession(s, reconnect)
     if (!ok) return
   } else {
     connState.value = 'connected'
     listenProgress(s)
   }
   if (!path.value) {
-    try {
-      path.value = await homeDir(s)
-    } catch {
-      path.value = '/'
-    }
+    // Back to the folder of the previous session of this tab, if it still exists
+    const remembered = settings.restoreFolder ? loadSessionFolders(s.tab.id).remote : undefined
+    path.value = remembered ?? await homeDir(s).catch(() => '/')
   }
   await list()
+  // The remembered folder may be gone (unmounted, deleted): fall back to home
+  const home = await homeDir(s).catch(() => '/')
+  if (listError.value && home && home !== path.value) {
+    path.value = home
+    await list()
+  }
 }
 
 async function homeDir(s: Source): Promise<string> {
@@ -288,18 +296,39 @@ async function homeDir(s: Source): Promise<string> {
     : (await invoke<string>('ftp_home_dir', { tabId: s.sessionId })) || '/'
 }
 
+/**
+ * Lists the current folder. A dead session (the tab was reconnected, the
+ * channel dropped) is reopened once instead of leaving an empty panel behind.
+ */
 async function list() {
   const s = source.value
   if (!s || !hasTauri) { entries.value = []; return }
   loading.value = true
+  listError.value = ''
   try {
-    const cmd = s.proto === 'sftp' ? 'sftp_list_dir' : 'ftp_list_dir'
-    entries.value = await invoke<FileEntry[]>(cmd, { tabId: s.sessionId, path: path.value })
+    entries.value = await invoke<FileEntry[]>(listCmd(s), { tabId: s.sessionId, path: path.value })
+    rememberSessionFolder(s.tab.id, 'remote', path.value)
   } catch (e) {
-    console.error('remote list failed:', e)
+    if (!s.isSidebar || !isDeadSession(e)) {
+      listError.value = backendError(e)
+    } else if (await ensureSidebarSession(s, true)) {
+      // The sidebar session came back: try the same folder once more
+      try {
+        entries.value = await invoke<FileEntry[]>(listCmd(s), { tabId: s.sessionId, path: path.value })
+        rememberSessionFolder(s.tab.id, 'remote', path.value)
+      } catch (retryErr) {
+        listError.value = backendError(retryErr)
+      }
+    } else {
+      listError.value = connError.value || backendError(e)
+    }
   } finally {
     loading.value = false
   }
+}
+
+function listCmd(s: Source) {
+  return s.proto === 'sftp' ? 'sftp_list_dir' : 'ftp_list_dir'
 }
 
 async function navigate(p: string) {
@@ -560,6 +589,17 @@ function closeSidebarSession(baseId: string) {
 watch(() => tabs.tabs.map(t => t.id), (ids) => {
   for (const baseId of [...sbConnected]) {
     if (!ids.includes(baseId)) closeSidebarSession(baseId)
+  }
+})
+
+// A dropped SSH tab takes its sidebar sftp session with it: drop the cached
+// "already connected" mark, so the next listing opens a fresh session instead
+// of failing on the dead one and showing an empty folder.
+watch(() => tabs.tabs.map(t => `${t.id}:${t.status}`), (states) => {
+  for (const baseId of [...sbConnected]) {
+    if (!states.includes(`${baseId}:connected`)) {
+      sbConnected.delete(baseId)
+    }
   }
 })
 

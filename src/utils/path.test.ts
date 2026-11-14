@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { joinPath, parentOf } from './path'
+import { joinPath, parentOf, shellQuote } from './path'
 
 describe('joinPath', () => {
   it('uses the separator of the base path', () => {
@@ -29,5 +29,19 @@ describe('parentOf', () => {
     expect(parentOf('C:\\Users\\me')).toBe('C:\\Users')
     expect(parentOf('C:\\Users')).toBe('C:\\')
     expect(parentOf('C:\\')).toBeNull()
+  })
+})
+
+describe('shellQuote', () => {
+  it('wraps a plain path in single quotes', () => {
+    expect(shellQuote('/var/log')).toBe("'/var/log'")
+  })
+
+  it('escapes quotes inside the path', () => {
+    expect(shellQuote("/home/it's here")).toBe("'/home/it'\\''s here'")
+  })
+
+  it('leaves a path with spaces as one word', () => {
+    expect(shellQuote('/mnt/my disk/a b')).toBe("'/mnt/my disk/a b'")
   })
 })

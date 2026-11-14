@@ -35,6 +35,8 @@ export interface AppSettings {
   followTerminalFolder: boolean
   /** Opening an SSH terminal switches the sidebar to its files */
   autoShowFiles: boolean
+  /** After a reconnect, go back to the folder the SSH shell / SFTP / FTP tab was in */
+  restoreFolder: boolean
   /** Local X server display for X11 forwarding */
   x11Display: string
   /** Save every terminal session's output to a text file */
@@ -62,6 +64,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   editorPath: '',
   followTerminalFolder: true,
   autoShowFiles: true,
+  restoreFolder: true,
   x11Display: 'localhost:0',
   logSessions: false,
   logDir: '',

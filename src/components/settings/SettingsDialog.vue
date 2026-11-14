@@ -191,6 +191,10 @@
                 <input v-model="s.followTerminalFolder" type="checkbox" />
                 {{ t('settings.followTerminal') }}
               </label>
+              <label class="check check--span2">
+                <input v-model="s.restoreFolder" type="checkbox" />
+                {{ t('settings.restoreFolder') }}
+              </label>
             </div>
           </section>
 

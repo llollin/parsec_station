@@ -10,6 +10,14 @@ export function joinPath(base: string, name: string): string {
 }
 
 /**
+ * A path wrapped in single quotes for a POSIX shell, so `cd` gets it as one
+ * word: `it's` → `'it'\''s'`.
+ */
+export function shellQuote(path: string): string {
+  return `'${path.replace(/'/g, `'\\''`)}'`
+}
+
+/**
  * Parent folder, or null at a root. Remote `/root` → `/`, Windows `C:\Users`
  * → `C:\` (not `C:`, which means "the current folder on drive C").
  */

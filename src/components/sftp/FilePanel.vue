@@ -115,7 +115,11 @@
           <span class="fpanel__item-date">{{ fmtDate(entry.modified) }}</span>
         </div>
 
-        <div v-if="!loading && sorted.length === 0" class="fpanel__empty">
+        <div v-if="!loading && error" class="fpanel__empty fpanel__empty--err">
+          <AlertCircleIcon :size="16" />
+          <span>{{ error }}</span>
+        </div>
+        <div v-else-if="!loading && sorted.length === 0" class="fpanel__empty">
           {{ t('files.empty') }}
         </div>
       </template>
@@ -175,7 +179,7 @@ import { parentOf } from '@/utils/path'
 import { permString } from '@/utils/perms'
 import {
   ArrowUpIcon, RefreshCwIcon, FolderPlusIcon,
-  FolderIcon, FileIcon, CornerUpLeftIcon,
+  FolderIcon, FileIcon, CornerUpLeftIcon, AlertCircleIcon,
 } from 'lucide-vue-next'
 
 export interface FileEntry {
@@ -193,6 +197,8 @@ const props = defineProps<{
   path: string
   entries: FileEntry[]
   loading: boolean
+  /** Why the folder could not be read (shown instead of "empty") */
+  error?: string
   active: boolean
   /** Enables dragging rows to another panel; unique per panel */
   dragId?: string
@@ -822,6 +828,16 @@ defineExpose({
   text-align: center;
   font-size: 12px;
   color: var(--text-muted);
+}
+
+.fpanel__empty--err {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px 12px;
+  color: var(--accent-red, #e5534b);
+  word-break: break-word;
 }
 
 .fpanel__item {

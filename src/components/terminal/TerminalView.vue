@@ -209,6 +209,8 @@ import { notify } from '@/utils/dialogs'
 import { isTerminal } from '@/utils/tabKinds'
 import { localEchoFor } from '@/utils/localEcho'
 import { backendError } from '@/utils/backendError'
+import { shellQuote } from '@/utils/path'
+import { loadSessionFolders, rememberSessionFolder, forgetSessionFolders } from '@/utils/sessionFolders'
 import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{ tab: Tab }>()
@@ -410,6 +412,76 @@ function openConnection(): Promise<unknown> {
   }).then(r => { forwards.value = r.forwards })
 }
 
+// ── Folder the shell was in (restored after a reconnect) ───────────────────
+
+const RESTORE_RETRY_MS = 400
+/** Time for `cd` to take effect before the folder is remembered again */
+const RESTORE_SETTLE_MS = 1500
+/** How often the sidebar-like follower keeps the shell's folder up to date */
+const REMEMBER_INTERVAL_MS = 5000
+let rememberTimer: ReturnType<typeof setInterval> | null = null
+
+/** A reconnect must not be reported as the shell's folder to the sidebar follower */
+let restoringFolder = false
+/** Set by the data listener: the fresh shell has said something (a prompt, a banner) */
+let outputSinceConnect = false
+/** A folder is only put back on a reconnect, not on the tab's first connection */
+let connectCount = 0
+
+/** Remembers where the remote shell is, so a dropped session can be resumed there. */
+async function rememberShellFolder() {
+  if (!isSsh || restoringFolder || !term) return
+  const cwd = await invoke<string | null>('terminal_cwd', { tabId: props.tab.id }).catch(() => null)
+  if (cwd) rememberSessionFolder(props.tab.id, 'shell', cwd)
+}
+
+/**
+ * Types `cd <folder>` into the fresh shell of a reconnected session. Returns
+ * false when the folder can't be recovered (login banner not shown yet, the
+ * terminal is running something full-screen…); the caller asks again later.
+ */
+function restoreShellFolder(): boolean {
+  const saved = loadSessionFolders(props.tab.id).shell
+  if (!isSsh || !settings.restoreFolder || !saved || !term) return false
+  // Nothing to type into until the shell has printed its prompt
+  if (!outputSinceConnect) return false
+  // …and not while a full-screen program (vim, htop) owns the terminal
+  if (term.buffer.active.type !== 'normal') return false
+  restoringFolder = true
+  term.write(`\x1b[2m── ${t('terminal.restoreFolder', { path: saved })} ──\x1b[0m\r\n`)
+  sendInput(`cd ${shellQuote(saved)}\r`)
+  setTimeout(() => { restoringFolder = false }, RESTORE_SETTLE_MS)
+  return true
+}
+
+/** Give the login banner a moment, then try again a few times. */
+let restoreTimer: ReturnType<typeof setInterval> | null = null
+
+function scheduleFolderRestore() {
+  let tries = 0
+  if (restoreTimer) clearInterval(restoreTimer)
+  restoreTimer = setInterval(() => {
+    tries += 1
+    if (props.tab.status !== 'connected' || tries > 20 || restoreShellFolder()) {
+      if (restoreTimer) clearInterval(restoreTimer)
+      restoreTimer = null
+    }
+  }, RESTORE_RETRY_MS)
+}
+
+/** Keeps the shell's folder up to date while the tab is connected. */
+function startRememberingFolder() {
+  if (rememberTimer) return
+  rememberTimer = setInterval(() => { void rememberShellFolder() }, REMEMBER_INTERVAL_MS)
+}
+
+function stopRememberingFolder() {
+  if (rememberTimer) clearInterval(rememberTimer)
+  rememberTimer = null
+  if (restoreTimer) clearInterval(restoreTimer)
+  restoreTimer = null
+}
+
 // ── Auto-reconnect after a dropped connection ──────────────────────────────
 
 const RECONNECT_DELAYS = [2, 5, 10, 20, 30]
@@ -450,14 +522,20 @@ async function connect() {
   // Edits made to the session since the last attempt (password, host…) apply now
   tabs.syncFromSession(props.tab.id)
 
+  // Where the shell is now is remembered before this connection replaces it
+  await rememberShellFolder()
+  stopRememberingFolder()
+
   tabs.setStatus(props.tab.id, 'connecting')
   errorMsg.value = ''
 
   // Register listeners before calling connect so no events are missed
   // A fresh highlighter per connection: escape-sequence state must not leak across
   const highlighter = new OutputHighlighter()
+  outputSinceConnect = false
   unlistenData = await listen<string>(`${transport.data}${props.tab.id}`, (e) => {
     if (!term) return
+    outputSinceConnect = true
     // Full-screen programs (vim, mc, htop) use the alternate screen — leave them be
     const enabled = settings.highlightOutput && term.buffer.active.type === 'normal'
     term.write(highlighter.process(e.payload, enabled))
@@ -509,6 +587,10 @@ async function connect() {
     shownFiles = true
     tabs.setStatus(props.tab.id, 'connected')
     sessions.setSessionStatus(props.tab.sessionId, 'connected')
+    // Back to the folder of the previous session of this tab, once the shell is ready
+    if (isSsh && connectCount > 0) scheduleFolderRestore()
+    connectCount += 1
+    if (isSsh) startRememberingFolder()
     await nextTick()
     fitAddon?.fit()
     // The size may have changed while disconnected
@@ -674,10 +756,13 @@ onUnmounted(() => {
   log.close()
   unregisterTerminal?.()
   stopAutoReconnect()
+  stopRememberingFolder()
   window.removeEventListener('keydown', onFindHotkey, true)
   resizeObserver?.disconnect()
   cleanupListeners()
   invoke(transport.disconnect, { tabId: props.tab.id }).catch(() => {})
+  // The tab is gone: its folder means nothing to the next one (ids are unique)
+  forgetSessionFolders(props.tab.id)
   term?.dispose()
   term = null
 })

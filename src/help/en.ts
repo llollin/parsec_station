@@ -126,7 +126,8 @@ const pages: HelpPage[] = [
       },
       {
         title: 'Dropped connections',
-        html: `<p>When a connection drops, Parsec reconnects by itself: the number of attempts is set in Settings, and the error screen has a button to reconnect right away. SSH keepalives help keep connections alive through NAT and firewalls.</p>`,
+        html: `<p>When a connection drops, Parsec reconnects by itself: the number of attempts is set in Settings, and the error screen has a button to reconnect right away. SSH keepalives help keep connections alive through NAT and firewalls.</p>
+<p>With <strong>Return to the same folder after a reconnect</strong> on (Settings → Files, on by default), the reconnected tab goes back where it was: an SSH terminal types <code>cd</code> into the new shell, while SFTP and FTP restore both panels — remote and local. The setting can be turned off.</p>`,
       },
       {
         title: 'Session log',

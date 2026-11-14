@@ -83,6 +83,7 @@ const en = {
     editorPlaceholder: 'e.g. C:\\Program Files\\Notepad++\\notepad++.exe',
     browse: 'Browse…',
     followTerminal: 'Sidebar file browser follows the SSH terminal folder',
+    restoreFolder: 'Return to the same folder after a reconnect (SSH shell, SFTP, FTP)',
     x11Display: 'X server for X11 forwarding',
     x11DisplayHint: 'Display of a local X server (VcXsrv, Xming, X410), usually localhost:0. It must accept local clients — in VcXsrv tick "Disable access control".',
     logSessions: 'Save the output of every terminal session to a log file',
@@ -465,6 +466,7 @@ const en = {
     serialClosed: 'Serial port closed',
     remoteClosed: 'Remote host closed the connection',
     reconnectingMark: 'reconnecting',
+    restoreFolder: 'back to the folder {path}',
   },
 
   /** Messages from the Rust backend, see utils/backendError.ts */

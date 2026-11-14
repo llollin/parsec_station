@@ -79,6 +79,7 @@ const ru: MessageSchema = {
     editorPlaceholder: 'например, C:\\Program Files\\Notepad++\\notepad++.exe',
     browse: 'Обзор…',
     followTerminal: 'Файловый браузер в боковой панели следует за папкой SSH-терминала',
+    restoreFolder: 'Возвращаться в ту же папку после переподключения (SSH-терминал, SFTP, FTP)',
     x11Display: 'X-сервер для X11-перенаправления',
     x11DisplayHint: 'Дисплей локального X-сервера (VcXsrv, Xming, X410), обычно localhost:0. Он должен принимать локальных клиентов — в VcXsrv отметьте «Disable access control».',
     logSessions: 'Записывать вывод каждой терминальной сессии в журнал',
@@ -461,6 +462,7 @@ const ru: MessageSchema = {
     serialClosed: 'Последовательный порт закрыт',
     remoteClosed: 'Удалённый хост закрыл соединение',
     reconnectingMark: 'переподключение',
+    restoreFolder: 'возврат в папку {path}',
   },
 
   backend: {

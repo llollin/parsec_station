@@ -40,6 +40,7 @@
             :path="localPath"
             :entries="localEntries"
             :loading="localLoading"
+            :error="localError"
             :active="activePanel === 'local'"
             @navigate="navigateLocal"
             @refresh="refreshLocal"
@@ -67,6 +68,7 @@
             :path="remotePath"
             :entries="remoteEntries"
             :loading="remoteLoading"
+            :error="remoteError"
             :active="activePanel === 'remote'"
             @navigate="navigateRemote"
             @refresh="refreshRemote"
@@ -199,12 +201,15 @@ import {
 import type { Tab } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
 import { useSessionsStore } from '@/stores/sessions'
+import { useSettingsStore } from '@/stores/settings'
+import { loadSessionFolders, rememberSessionFolder, forgetSessionFolders } from '@/utils/sessionFolders'
 
 const props = defineProps<{ tab: Tab }>()
 const tabs     = useTabsStore()
 const { t } = useI18n()
 const renameBackdrop = useBackdropClose(() => { renameTarget.value = null })
 const sessions = useSessionsStore()
+const { settings } = useSettingsStore()
 
 const hasTauri = '__TAURI_INTERNALS__' in window
 const PROTO = 'ftp' as const
@@ -237,6 +242,8 @@ const localEntries  = ref<FileEntry[]>([])
 const remoteEntries = ref<FileEntry[]>([])
 const localLoading  = ref(false)
 const remoteLoading = ref(false)
+const localError    = ref('')
+const remoteError   = ref('')
 
 // ── Transfer state ───────────────────────────────────────────────────────────
 
@@ -360,12 +367,23 @@ async function connect() {
     }
 
     const remoteHome = await invoke<string>('ftp_home_dir', { tabId: props.tab.id })
-    remotePath.value = remoteHome || '/'
-
+    const home = remoteHome || '/'
     const localHome = await invoke<string>('local_home_dir')
-    localPath.value  = localHome
+    const remembered = settings.restoreFolder ? loadSessionFolders(props.tab.id) : {}
 
-    await Promise.all([refreshLocal(), refreshRemote()])
+    remotePath.value = remembered.remote ?? home
+    localPath.value  = remembered.local ?? localHome
+
+    const [remoteError, localError] = await Promise.all([refreshRemote(), refreshLocal()])
+    // A folder that disappeared falls back to home instead of erroring out
+    if (remoteError) {
+      remotePath.value = home
+      await refreshRemote()
+    }
+    if (localError) {
+      localPath.value = localHome
+      await refreshLocal()
+    }
   } catch (err) {
     cleanupListeners()
     tabs.setStatus(props.tab.id, 'error')
@@ -403,6 +421,8 @@ async function navigateLocal(path: string) {
   if (error) {
     localPath.value = previous
     notify(t('transfer.cantOpen', { path, error }))
+  } else {
+    rememberSessionFolder(props.tab.id, 'local', path)
   }
 }
 
@@ -413,12 +433,15 @@ async function navigateRemote(path: string) {
   if (error) {
     remotePath.value = previous
     notify(t('transfer.cantOpen', { path, error }))
+  } else {
+    rememberSessionFolder(props.tab.id, 'remote', path)
   }
 }
 
 /** Returns the error, if listing failed. */
 async function refreshLocal(): Promise<string | null> {
   localLoading.value = true
+  localError.value = ''
   try {
     if (hasTauri) {
       localEntries.value = await invoke<FileEntry[]>('local_list_dir', { path: localPath.value })
@@ -426,8 +449,9 @@ async function refreshLocal(): Promise<string | null> {
       localEntries.value = mockEntries()
     }
   } catch (e) {
-    console.error('local_list_dir failed:', e)
-    return backendError(e)
+    localEntries.value = []
+    localError.value = backendError(e)
+    return localError.value
   } finally {
     localLoading.value = false
   }
@@ -437,6 +461,7 @@ async function refreshLocal(): Promise<string | null> {
 /** Returns the error, if listing failed. */
 async function refreshRemote(): Promise<string | null> {
   remoteLoading.value = true
+  remoteError.value = ''
   try {
     if (hasTauri) {
       remoteEntries.value = await invoke<FileEntry[]>('ftp_list_dir', {
@@ -447,8 +472,9 @@ async function refreshRemote(): Promise<string | null> {
       remoteEntries.value = mockEntries()
     }
   } catch (e) {
-    console.error('ftp_list_dir failed:', e)
-    return backendError(e)
+    remoteEntries.value = []
+    remoteError.value = backendError(e)
+    return remoteError.value
   } finally {
     remoteLoading.value = false
   }
@@ -700,6 +726,7 @@ onMounted(() => {
 onUnmounted(() => {
   cleanupListeners()
   forgetRemoteFiles(props.tab.id)
+  forgetSessionFolders(props.tab.id)
   if (hasTauri) invoke('ftp_disconnect', { tabId: props.tab.id }).catch(() => {})
 })
 
