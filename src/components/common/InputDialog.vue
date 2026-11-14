@@ -1,24 +1,28 @@
 <template>
-  <div class="idlg-overlay" @keydown.stop v-on="backdrop">
-    <div class="idlg-box">
-      <div class="idlg-box__header">{{ title }}</div>
-      <input
-        class="idlg-input"
-        v-model="value"
-        ref="inputEl"
-        :placeholder="placeholder"
-        :type="type"
-        :autocomplete="type === 'password' ? 'new-password' : 'off'"
-        @keydown.enter="onSubmit"
-        @keydown.escape="$emit('cancel')"
-        spellcheck="false"
-      />
-      <div class="idlg-box__footer">
-        <button class="idlg-btn idlg-btn--ghost" @click="$emit('cancel')">{{ cancelLabel }}</button>
-        <button class="idlg-btn idlg-btn--primary" @click="onSubmit">{{ okLabel }}</button>
+  <!-- Teleported: the dialog is used from the sidebar too, and there it must
+       cover the whole window, not just the panel it was opened from -->
+  <Teleport to="body">
+    <div class="idlg-overlay" @keydown.stop v-on="backdrop">
+      <div class="idlg-box" role="dialog" aria-modal="true">
+        <div class="idlg-box__header">{{ title }}</div>
+        <input
+          class="idlg-input"
+          v-model="value"
+          ref="inputEl"
+          :placeholder="placeholder"
+          :type="type"
+          :autocomplete="type === 'password' ? 'new-password' : 'off'"
+          @keydown.enter="onSubmit"
+          @keydown.escape="$emit('cancel')"
+          spellcheck="false"
+        />
+        <div class="idlg-box__footer">
+          <button class="idlg-btn idlg-btn--ghost" @click="$emit('cancel')">{{ cancelLabel }}</button>
+          <button class="idlg-btn idlg-btn--primary" @click="onSubmit">{{ okLabel }}</button>
+        </div>
       </div>
     </div>
-  </div>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -72,14 +76,14 @@ onMounted(() => {
 
 <style scoped>
 .idlg-overlay {
-  position: absolute;
+  position: fixed;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   background: rgba(13, 17, 23, 0.75);
   backdrop-filter: blur(4px);
-  z-index: 20;
+  z-index: 1000;
 }
 
 .idlg-box {

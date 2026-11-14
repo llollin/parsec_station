@@ -1,35 +1,37 @@
 <template>
-  <div class="pdlg-overlay" @keydown.stop @keydown.esc="$emit('cancel')" v-on="backdrop">
-    <form class="pdlg" @submit.prevent="submit">
-      <div class="pdlg__header">{{ t('perms.title') }}</div>
-      <div class="pdlg__files mono" :title="names">{{ names }}</div>
+  <Teleport to="body">
+    <div class="pdlg-overlay" @keydown.stop @keydown.esc="$emit('cancel')" v-on="backdrop">
+      <form class="pdlg" role="dialog" aria-modal="true" @submit.prevent="submit">
+        <div class="pdlg__header">{{ t('perms.title') }}</div>
+        <div class="pdlg__files mono" :title="names">{{ names }}</div>
 
-      <table class="pdlg__grid">
-        <thead>
-          <tr><th /><th>{{ t('perms.read') }}</th><th>{{ t('perms.write') }}</th><th>{{ t('perms.exec') }}</th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="(who, row) in WHO" :key="who">
-            <td class="pdlg__who">{{ t(`perms.${who}`) }}</td>
-            <td v-for="col in 3" :key="col">
-              <input type="checkbox" :checked="has(row, col - 1)" @change="flip(row, col - 1)" />
-            </td>
-          </tr>
-        </tbody>
-      </table>
+        <table class="pdlg__grid">
+          <thead>
+            <tr><th /><th>{{ t('perms.read') }}</th><th>{{ t('perms.write') }}</th><th>{{ t('perms.exec') }}</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="(who, row) in WHO" :key="who">
+              <td class="pdlg__who">{{ t(`perms.${who}`) }}</td>
+              <td v-for="col in 3" :key="col">
+                <input type="checkbox" :checked="has(row, col - 1)" @change="flip(row, col - 1)" />
+              </td>
+            </tr>
+          </tbody>
+        </table>
 
-      <div class="pdlg__octal">
-        <label class="pdlg__label">{{ t('perms.octal') }}</label>
-        <input ref="octalEl" v-model="octal" class="pdlg__input mono" maxlength="4" spellcheck="false" />
-        <span class="pdlg__str mono">{{ valid !== null ? permString(valid) : '' }}</span>
-      </div>
+        <div class="pdlg__octal">
+          <label class="pdlg__label">{{ t('perms.octal') }}</label>
+          <input ref="octalEl" v-model="octal" class="pdlg__input mono" maxlength="4" spellcheck="false" />
+          <span class="pdlg__str mono">{{ valid !== null ? permString(valid) : '' }}</span>
+        </div>
 
-      <div class="pdlg__footer">
-        <button type="button" class="pdlg__btn pdlg__btn--ghost" @click="$emit('cancel')">{{ t('common.cancel') }}</button>
-        <button type="submit" class="pdlg__btn pdlg__btn--primary" :disabled="valid === null">{{ t('common.ok') }}</button>
-      </div>
-    </form>
-  </div>
+        <div class="pdlg__footer">
+          <button type="button" class="pdlg__btn pdlg__btn--ghost" @click="$emit('cancel')">{{ t('common.cancel') }}</button>
+          <button type="submit" class="pdlg__btn pdlg__btn--primary" :disabled="valid === null">{{ t('common.ok') }}</button>
+        </div>
+      </form>
+    </div>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -66,14 +68,14 @@ onMounted(() => octalEl.value?.select())
 
 <style scoped>
 .pdlg-overlay {
-  position: absolute;
+  position: fixed;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   background: rgba(13, 17, 23, 0.75);
   backdrop-filter: blur(4px);
-  z-index: 20;
+  z-index: 1000;
 }
 .pdlg {
   width: 300px;
