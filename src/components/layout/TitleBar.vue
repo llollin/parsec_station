@@ -1,5 +1,5 @@
 <template>
-  <header class="titlebar">
+  <header class="titlebar" data-tauri-drag-region="deep">
     <div class="titlebar__left">
       <div class="titlebar__brand">
         <img class="titlebar__logo" :src="logoUrl" alt="" draggable="false" />
@@ -9,7 +9,7 @@
 
     <div class="titlebar__drag-region" />
 
-    <div class="titlebar__right">
+    <div class="titlebar__right" data-tauri-drag-region="false">
       <!-- Update: found → download on click → restart to install, as in Tentacle -->
       <button
         v-if="updater.status === 'ready'"
@@ -93,7 +93,6 @@ async function winClose() {
   border-bottom: 1px solid var(--border-subtle);
   padding: 0 6px 0 12px;
   flex-shrink: 0;
-  -webkit-app-region: drag;
   z-index: 200;
 }
 
@@ -102,7 +101,6 @@ async function winClose() {
   display: flex;
   align-items: center;
   gap: 0;
-  -webkit-app-region: no-drag;
 }
 
 .titlebar__brand {
