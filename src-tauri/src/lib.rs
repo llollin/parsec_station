@@ -1610,6 +1610,31 @@ fn parse_ftp_entry(line: &str, parent_path: &str) -> Option<FileEntry> {
     Some(FileEntry { name, path, is_dir, is_symlink, size, modified: None, permissions: None })
 }
 
+/// Sorts a listing so that folders go first and the ".." entry stays on top.
+/// An empty listing is valid — a fresh Switch server has nothing to show in its
+/// virtual root — so this must not index entry 0 unconditionally.
+fn sort_ftp_entries(entries: &mut [FileEntry]) {
+    let skip = usize::from(entries.first().is_some_and(|e| e.name == ".."));
+    entries[skip..].sort_by(|a, b| match b.is_dir.cmp(&a.is_dir) {
+        std::cmp::Ordering::Equal => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+        other => other,
+    });
+}
+
+/// Changes the working directory. Some Switch servers (dbi, and ftpsrv behind
+/// Sphaira) answer CWD with "200 Command okay" instead of the 250 that RFC 959
+/// asks for; suppaftp only accepts 250, so a successful CWD looked like a
+/// failed one and uploads died before they started. The reply is read either
+/// way, so no command is left pending.
+fn ftp_cwd(ftp: &mut NativeTlsFtpStream, dir: &str) -> Result<(), String> {
+    match ftp.cwd(dir) {
+        Ok(()) => Ok(()),
+        Err(suppaftp::FtpError::UnexpectedResponse(resp))
+            if resp.status == suppaftp::Status::CommandOk => Ok(()),
+        Err(e) => Err(format!("Can't open folder {dir}: {e}")),
+    }
+}
+
 /// Deletes a remote FTP directory with all of its contents (blocking).
 /// Relies on the Unix-style LIST parser; symlinks are removed, never followed.
 fn ftp_remove_tree(ftp: &mut NativeTlsFtpStream, path: &str) -> Result<(), String> {
@@ -1751,10 +1776,7 @@ async fn ftp_list_dir(
                 });
             }
 
-            entries[1..].sort_by(|a, b| match b.is_dir.cmp(&a.is_dir) {
-                std::cmp::Ordering::Equal => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-                other => other,
-            });
+            sort_ftp_entries(&mut entries);
             Ok(entries)
         })();
         (r, FtpConn { inner })
@@ -1864,7 +1886,7 @@ async fn ftp_upload(
                 None => ("", remote_path.as_str()),
             };
             if !dir.is_empty() {
-                inner.cwd(dir).map_err(|e| format!("Can't open folder {dir}: {e}"))?;
+                ftp_cwd(&mut inner, dir)?;
             }
             let mut stream = inner
                 .put_with_stream(name)
@@ -2215,4 +2237,51 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod ftp_tests {
+    use super::{parse_ftp_entry, sort_ftp_entries};
+
+    #[test]
+    fn empty_listing_is_not_a_crash() {
+        // A fresh Switch server shows nothing in its virtual root; sorting an
+        // empty listing used to slice `entries[1..]` and abort the whole app.
+        let mut entries = vec![];
+        sort_ftp_entries(&mut entries);
+        assert!(entries.is_empty());
+    }
+
+    #[test]
+    fn parent_entry_stays_on_top() {
+        let mut entries: Vec<_> = ["drwxr-xr-x 1 Switch Switch 0 Jul 1 2025 save", "drwxr-xr-x 1 Switch Switch 0 Jul 1 2025 games"]
+            .iter()
+            .filter_map(|l| parse_ftp_entry(l, "/"))
+            .collect();
+        entries.insert(0, super::FileEntry {
+            name: "..".to_string(),
+            path: "/".to_string(),
+            is_dir: true,
+            is_symlink: false,
+            size: 0,
+            modified: None,
+            permissions: None,
+        });
+        sort_ftp_entries(&mut entries);
+        assert_eq!(entries[0].name, "..");
+    }
+
+    #[test]
+    fn parses_switch_listing() {
+        let entry = parse_ftp_entry("drwxr-xr-x 1 Switch Switch 0 Jul 1 2025 save", "/atmosphere").unwrap();
+        assert!(entry.is_dir);
+        assert_eq!(entry.name, "save");
+        assert_eq!(entry.path, "/atmosphere/save");
+
+        let file = parse_ftp_entry("-rw-r--r-- 1 Switch Switch 1234 Jan 2 12:34 some game.nsp", "/games").unwrap();
+        assert!(!file.is_dir);
+        assert_eq!(file.size, 1234);
+        // A name with a space is joined back, not truncated to its first word.
+        assert_eq!(file.name, "some game.nsp");
+    }
 }
