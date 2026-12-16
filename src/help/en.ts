@@ -221,7 +221,7 @@ const pages: HelpPage[] = [
         html: `<ul>
 <li>Sessions and macros — <code>sessions.json</code> and <code>macros.json</code> in the app data folder (on Windows, <code>%APPDATA%\\com.parsec.app</code>).</li>
 <li>Settings and appearance — in the app profile on this computer.</li>
-<li>Parsec sends your sessions and passwords nowhere. It only connects to your servers and, when enabled, to the update server.</li>
+<li>Parsec sends your sessions and passwords nowhere. It only connects to your servers and, when enabled, to GitHub Releases for an update.</li>
 </ul>`,
       },
     ],

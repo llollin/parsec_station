@@ -67,11 +67,11 @@
 
 Цветовые схемы раскрашивают и окно, и терминал. Тему из расширения VS Code можно импортировать файлом.
 
-Обновления приходят с [updates.llollin.ru](https://updates.llollin.ru/parsec/latest.json), установщик подписан, скачивание начинается по кнопке. Проверку можно выключить в настройках.
+Обновления приходят с [GitHub Releases](https://github.com/llollin/parsec_station/releases), установщик подписан, скачивание начинается по кнопке. Проверку можно выключить в настройках.
 
 ## Сборка из исходников
 
-Готовых сборок на GitHub пока нет. Нужны [зависимости Tauri 2](https://v2.tauri.app/start/prerequisites/): Node.js, Rust и системный WebView (в Windows — WebView2).
+Готовые сборки — в [Releases](https://github.com/llollin/parsec_station/releases): установщик NSIS и `.msi` для Windows, `.deb`, `.rpm` и AppImage для Linux. Для сборки из исходников нужны [зависимости Tauri 2](https://v2.tauri.app/start/prerequisites/): Node.js, Rust и системный WebView (в Windows — WebView2).
 
 ```bash
 npm install

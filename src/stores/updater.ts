@@ -15,7 +15,7 @@ const CHECK_EVERY_MS = 4 * 60 * 60 * 1000
 export type UpdateStatus = 'idle' | 'checking' | 'upToDate' | 'available' | 'downloading' | 'ready' | 'error'
 
 /**
- * Application updates from updates.llollin.ru/parsec (latest.json, signed
+ * Application updates from GitHub Releases (latest.json, signed
  * installers). Like in Tentacle, nothing is downloaded on its own: a found
  * version shows a button in the title bar, the download starts on click, and
  * the installer runs after "Restart".

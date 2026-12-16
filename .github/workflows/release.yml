@@ -24,6 +24,10 @@ jobs:
   release:
     strategy:
       fail-fast: false
+      # One platform at a time: each job merges its own entries into the
+      # latest.json already on the release, so two jobs writing it at once
+      # would leave the manifest with only one system in it.
+      max-parallel: 1
       matrix:
         include:
           - os: windows-latest

@@ -1,5 +1,8 @@
-// Builds a signed release and the files for the update server.
-// Run it on each system you publish for — Windows and Linux.
+// Builds a signed release and the files of one system, the way the CI does it.
+// Publishing itself happens through GitHub Releases: push a tag v<version> and
+// .github/workflows/release.yml builds both systems and writes latest.json.
+// This script is for a manual run — when the CI is down or you want the files
+// locally. Run it on each system you publish for — Windows and Linux.
 //
 //   npm run release                       — build, then prepare release/parsec/
 //   npm run release -- --no-build         — only prepare release/parsec/ from the last build
@@ -13,12 +16,12 @@
 // longer be updated — keep a backup.
 //
 // latest.json lists the packages of every system. A build only knows its
-// own, so by default the manifest already on the server is downloaded and
+// own, so by default the manifest of the latest release is downloaded and
 // the other systems' entries are kept — if it is for the same version.
 // The order for a release of both systems:
-//   1. Windows: npm run release, upload release/parsec/*
+//   1. Windows: npm run release, upload release/parsec/* to the release
 //   2. Linux:   npm run release (picks up the Windows entries), upload release/parsec/*
-// Upload to /opt/infra/releases/parsec/ (https://updates.llollin.ru/parsec/):
+// Upload the files to the release assets (github.com/llollin/parsec_station/releases):
 // the packages first, latest.json last — the moment it appears, installed
 // copies start downloading the update.
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -27,7 +30,7 @@ import { tauriBuild } from './tauri-build.mjs'
 import { collectArtifacts, mergeManifest, platformEntries, updaterArch, updaterOs } from './manifest.mjs'
 
 const root = resolve(import.meta.dirname, '..')
-const BASE_URL = 'https://updates.llollin.ru/parsec/'
+const BASE_URL = 'https://github.com/llollin/parsec_station/releases/latest/download/'
 
 const args = process.argv.slice(2)
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -99,4 +102,4 @@ writeFileSync(join(outDir, 'latest.json'), JSON.stringify(manifest, null, 2) + '
 console.log(`\n✔ release/parsec/ is ready (${version}):
 ${artifacts.map(a => `  ${a.file}`).join('\n')}
   latest.json — ${Object.keys(manifest.platforms).join(', ')}${kept.length ? `\n    (kept from the other build: ${kept.join(', ')})` : ''}
-Upload them to /opt/infra/releases/parsec/ — the packages first, latest.json last.`)
+Upload them to the release assets at https://github.com/llollin/parsec_station/releases — the packages first, latest.json last.`)
