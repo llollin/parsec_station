@@ -109,6 +109,10 @@
                 @keydown.enter="submitKbd"
               />
             </div>
+            <label v-if="canSavePassword" class="cred-save-password">
+              <input v-model="savePassword" type="checkbox" />
+              {{ t('common.savePassword') }}
+            </label>
           </div>
           <div class="cred-box__footer">
             <button class="cred-btn cred-btn--ghost" @click="disconnect">{{ t('common.cancel') }}</button>
@@ -210,7 +214,7 @@ import { backendError } from '@/utils/backendError'
 import { useI18n } from 'vue-i18n'
 import { useBackdropClose } from '@/composables/useBackdropClose'
 import { joinPath } from '@/utils/path'
-import { buildSshConfig } from '@/utils/sshConfig'
+import { buildSshConfig, isSshPasswordPrompt } from '@/utils/sshConfig'
 import { loadSessionFolders, rememberSessionFolder, forgetSessionFolders } from '@/utils/sessionFolders'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
@@ -261,6 +265,12 @@ const renameInputEl  = ref<HTMLInputElement>()
 const errorMsg   = ref('')
 const kbdPrompts = ref<{ prompt: string; echo: boolean }[]>([])
 const kbdAnswers = ref<string[]>([])
+const savePassword = ref(false)
+const canSavePassword = computed(() =>
+  props.tab.authMode !== 'key' && isSshPasswordPrompt(kbdPrompts.value) &&
+  sessions.allSessions.some(s => s.id === props.tab.sessionId),
+)
+let passwordToSave: string | undefined
 
 let unlistenKbd: UnlistenFn | null = null
 
@@ -359,6 +369,7 @@ function startResize(e: MouseEvent) {
 async function connect() {
   // Edits made to the session since the last attempt (password, host…) apply now
   tabs.syncFromSession(props.tab.id)
+  passwordToSave = undefined
   if (!hasTauri) {
     // Browser mock mode
     tabs.setStatus(props.tab.id, 'connected')
@@ -377,6 +388,7 @@ async function connect() {
     (e) => {
       kbdPrompts.value = e.payload.prompts
       kbdAnswers.value = e.payload.prompts.map(() => '')
+      savePassword.value = false
     },
   )
 
@@ -390,6 +402,11 @@ async function connect() {
       tabId: props.tab.id,
       config: buildSshConfig(props.tab),
     })
+    if (passwordToSave) {
+      sessions.updateSession(props.tab.sessionId, { password: passwordToSave })
+      props.tab.password = passwordToSave
+    }
+    passwordToSave = undefined
 
     tabs.setStatus(props.tab.id, 'connected')
     sessions.setSessionStatus(props.tab.sessionId, 'connected')
@@ -419,6 +436,7 @@ async function connect() {
       await refreshLocal()
     }
   } catch (err) {
+    passwordToSave = undefined
     cleanupListeners()
     tabs.setStatus(props.tab.id, 'error')
     sessions.setSessionStatus(props.tab.sessionId, 'error')
@@ -434,6 +452,7 @@ async function reconnect() {
 }
 
 async function disconnect() {
+  passwordToSave = undefined
   cleanupListeners()
   if (hasTauri) {
     await invoke('sftp_disconnect', { tabId: props.tab.id }).catch(() => {})
@@ -451,6 +470,7 @@ function cleanupListeners() {
 
 async function submitKbd() {
   const answers = [...kbdAnswers.value]
+  passwordToSave = canSavePassword.value && savePassword.value ? answers[0] : undefined
   kbdPrompts.value = []
   kbdAnswers.value = []
   await invoke('ssh_keyboard_response', { tabId: props.tab.id, answers })
@@ -797,6 +817,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  passwordToSave = undefined
   cleanupListeners()
   forgetRemoteFiles(props.tab.id)
   forgetSessionFolders(props.tab.id)
@@ -1007,6 +1028,14 @@ const tab = props.tab
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.cred-save-password {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
 }
 
 .cred-field { display: flex; flex-direction: column; gap: 5px; }

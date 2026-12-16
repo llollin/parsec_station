@@ -31,6 +31,7 @@ const en = {
     port: 'Port',
     username: 'Username',
     password: 'Password',
+    savePassword: 'Save password',
     size: 'Size',
     modified: 'Modified',
     folder: 'Folder',

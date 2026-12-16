@@ -129,6 +129,10 @@
                 @keydown.enter="submitKbd"
               />
             </div>
+            <label v-if="canSavePassword" class="cred-save-password">
+              <input v-model="savePassword" type="checkbox" />
+              {{ t('common.savePassword') }}
+            </label>
           </div>
           <div class="cred-box__footer">
             <button class="cred-btn cred-btn--ghost" @click="disconnect">{{ t('common.cancel') }}</button>
@@ -201,7 +205,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
 import { useThemeStore } from '@/stores/theme'
 import { xtermTheme } from '@/utils/colorSchemes'
-import { buildSshConfig } from '@/utils/sshConfig'
+import { buildSshConfig, isSshPasswordPrompt } from '@/utils/sshConfig'
 import { OutputHighlighter } from '@/utils/termHighlight'
 import { registerTerminal, sendToTerminal } from '@/composables/terminalRegistry'
 import { useSessionLog } from '@/composables/sessionLog'
@@ -265,10 +269,16 @@ const forwardsTitle = computed(() =>
 // Keyboard-interactive state
 const kbdPrompts = ref<{ prompt: string; echo: boolean }[]>([])
 const kbdAnswers = ref<string[]>([])
+const savePassword = ref(false)
+const canSavePassword = computed(() =>
+  props.tab.authMode !== 'key' && isSshPasswordPrompt(kbdPrompts.value) &&
+  sessions.allSessions.some(s => s.id === props.tab.sessionId),
+)
+let passwordToSave: string | undefined
 /**
  * Password typed in for this connection (not for a jump host or a key). Kept
  * in the tab once it works, so the sidebar's file browser connecting with the
- * same credentials doesn't ask again. It is never saved to the session.
+ * same credentials doesn't ask again.
  */
 let typedPassword: string | null = null
 let shownFiles = false
@@ -521,6 +531,8 @@ async function connect() {
   if (!isTauri || !term) return
   // Edits made to the session since the last attempt (password, host…) apply now
   tabs.syncFromSession(props.tab.id)
+  passwordToSave = undefined
+  typedPassword = null
 
   // Where the shell is now is remembered before this connection replaces it
   await rememberShellFolder()
@@ -571,12 +583,18 @@ async function connect() {
       (e) => {
         kbdPrompts.value = e.payload.prompts
         kbdAnswers.value = e.payload.prompts.map(() => '')
+        savePassword.value = false
       },
     )
   }
 
   try {
     await openConnection()
+    if (passwordToSave) {
+      sessions.updateSession(props.tab.sessionId, { password: passwordToSave })
+      props.tab.password = passwordToSave
+    }
+    passwordToSave = undefined
 
     stopAutoReconnect()
     if (typedPassword && props.tab.authMode !== 'key') props.tab.password = typedPassword
@@ -597,6 +615,7 @@ async function connect() {
     if (term) invoke(transport.resize, { tabId: props.tab.id, cols: term.cols, rows: term.rows }).catch(() => {})
     term?.focus()
   } catch (err) {
+    passwordToSave = undefined
     cleanupListeners()
     kbdPrompts.value = []
     tabs.setStatus(props.tab.id, 'error')
@@ -620,6 +639,7 @@ async function reconnect(auto = false) {
 
 async function submitKbd() {
   const answers = [...kbdAnswers.value]
+  passwordToSave = canSavePassword.value && savePassword.value ? answers[0] : undefined
   const [only] = kbdPrompts.value
   // "[jump host …] Password…" belongs to the jump host
   typedPassword = kbdPrompts.value.length === 1 && !only.echo && /password|пароль/i.test(only.prompt) && !only.prompt.startsWith('[')
@@ -630,6 +650,7 @@ async function submitKbd() {
 }
 
 async function disconnect() {
+  passwordToSave = undefined
   stopAutoReconnect()
   cleanupListeners()
   await invoke(transport.disconnect, { tabId: props.tab.id }).catch(() => {})
@@ -753,6 +774,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  passwordToSave = undefined
   log.close()
   unregisterTerminal?.()
   stopAutoReconnect()
@@ -1130,6 +1152,14 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.cred-save-password {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
 }
 
 .cred-field { display: flex; flex-direction: column; gap: 5px; }

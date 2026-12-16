@@ -1,3 +1,9 @@
+# Local assistant settings
+.claude/
+
+# Updater signing private key (default location is ~/.tauri/parsec.key)
+*.key
+
 # Node.js
 node_modules/
 dist/

@@ -78,6 +78,10 @@
           autocomplete="off"
           :placeholder="t('common.password')"
         />
+        <label v-if="canSavePassword" class="vnc-save-password">
+          <input v-model="savePassword" type="checkbox" />
+          {{ t('common.savePassword') }}
+        </label>
         <div class="vnc-auth__actions">
           <button type="button" class="vnc-auth__cancel" @click="cancelPassword">{{ t('common.cancel') }}</button>
           <button type="submit" class="vnc-retry-btn" :disabled="!passwordInput">
@@ -108,7 +112,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, onUnmounted, nextTick } from 'vue'
+import { computed, ref, reactive, onMounted, onUnmounted, nextTick } from 'vue'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import {
@@ -137,6 +141,8 @@ const viewOnly = ref(false)
 const askPassword   = ref(false)
 const wrongPassword = ref(false)
 const passwordInput = ref('')
+const savePassword = ref(false)
+const canSavePassword = computed(() => sessions.allSessions.some(s => s.id === props.tab.sessionId))
 const passwordEl    = ref<HTMLInputElement>()
 
 let unlistenClosed: UnlistenFn | null = null
@@ -193,7 +199,7 @@ function pointerCss(buf: ArrayBuffer, w: number, h: number, hx: number, hy: numb
 
 // ── Connect ────────────────────────────────────────────────────────────────
 
-async function connect() {
+async function connect(attempt?: { password: string; save: boolean }) {
   if (!isTauri) return
   // Edits made to the session since the last attempt (password, host…) apply now
   tabs.syncFromSession(props.tab.id)
@@ -215,9 +221,13 @@ async function connect() {
   try {
     await invoke('vnc_open', {
       tabId: props.tab.id,
-      config: { host: props.tab.host, port: props.tab.port, password: props.tab.password ?? '', viewOnly: viewOnly.value },
+      config: { host: props.tab.host, port: props.tab.port, password: attempt?.password ?? props.tab.password ?? '', viewOnly: viewOnly.value },
       frames,
     })
+    if (attempt) {
+      props.tab.password = attempt.password
+      if (attempt.save) sessions.updateSession(props.tab.sessionId, { password: attempt.password })
+    }
     setStatus('connected')
     await nextTick()
     canvasEl.value?.focus()
@@ -229,6 +239,7 @@ async function connect() {
     if (msg === 'VNC_PASSWORD' || msg === 'VNC_WRONG_PASSWORD') {
       wrongPassword.value = msg === 'VNC_WRONG_PASSWORD'
       passwordInput.value = ''
+      savePassword.value = false
       askPassword.value = true
       await nextTick()
       passwordEl.value?.focus()
@@ -239,12 +250,12 @@ async function connect() {
   }
 }
 
-/** Kept in the tab only (like a password typed at an SSH prompt), not saved */
 function submitPassword() {
   if (!passwordInput.value) return
-  props.tab.password = passwordInput.value
+  const attempt = { password: passwordInput.value, save: canSavePassword.value && savePassword.value }
+  passwordInput.value = ''
   askPassword.value = false
-  connect()
+  void connect(attempt)
 }
 
 function cancelPassword() {
@@ -382,6 +393,14 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.vnc-save-password {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 .vnc-view {
   display: flex;
   flex-direction: column;

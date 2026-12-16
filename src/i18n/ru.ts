@@ -27,6 +27,7 @@ const ru: MessageSchema = {
     port: 'Порт',
     username: 'Пользователь',
     password: 'Пароль',
+    savePassword: 'Сохранить пароль',
     size: 'Размер',
     modified: 'Изменён',
     folder: 'Папка',

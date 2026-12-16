@@ -3,6 +3,12 @@ import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
 import { t } from '@/i18n'
 
+export function isSshPasswordPrompt(prompts: { prompt: string; echo: boolean }[]): boolean {
+  const [prompt] = prompts
+  return prompts.length === 1 && !prompt.echo &&
+    /^(?:(?:Wrong password\. )?Password for [^\r\n]+|Password|Пароль)\s*:?$/iu.test(prompt.prompt.trim())
+}
+
 /**
  * Builds the `config` argument of `ssh_connect` / `sftp_connect` for a tab:
  * credentials, the resolved jump host, keepalive and (for terminals) forwards.

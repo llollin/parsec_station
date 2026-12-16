@@ -1,0 +1,29 @@
+name: Ошибка
+description: Что-то работает не так
+title: ""
+labels: []
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Что произошло
+      description: Что вы сделали и что получили вместо ожидаемого.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как повторить
+      description: Пароли, ключи и адреса своих серверов лучше заменить на примеры.
+      placeholder: |
+        1. …
+        2. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версия Parsec Station и система
+      placeholder: 0.1.0, Windows 11
+    validations:
+      required: true

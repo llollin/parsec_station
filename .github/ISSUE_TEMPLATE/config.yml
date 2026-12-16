@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Уязвимость
+    url: mailto:support@llollin.ru
+    about: Дыры в безопасности лучше сообщить письмом, а не публичным issue. См. SECURITY.md.
