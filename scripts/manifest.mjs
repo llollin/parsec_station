@@ -18,11 +18,15 @@ export const BUNDLES = {
     { installer: 'deb', dir: 'deb', ext: '.deb' },
     { installer: 'rpm', dir: 'rpm', ext: '.rpm' },
   ],
+  macos: [
+    { installer: 'app', dir: 'macos', ext: '.app.tar.gz' },
+  ],
 }
 
 export function updaterOs(platform = process.platform) {
   if (platform === 'win32') return 'windows'
   if (platform === 'linux') return 'linux'
+  if (platform === 'darwin') return 'macos'
   return null
 }
 

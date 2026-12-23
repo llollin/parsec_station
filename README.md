@@ -71,7 +71,7 @@
 
 ## Сборка из исходников
 
-Готовые сборки — в [Releases](https://github.com/llollin/parsec_station/releases): установщик NSIS и `.msi` для Windows, `.deb`, `.rpm` и AppImage для Linux. Для сборки из исходников нужны [зависимости Tauri 2](https://v2.tauri.app/start/prerequisites/): Node.js, Rust и системный WebView (в Windows — WebView2).
+Готовые сборки — в [Releases](https://github.com/llollin/parsec_station/releases): установщик NSIS и `.msi` для Windows, `.deb`, `.rpm` и AppImage для Linux, `.dmg` и updater-пакет для macOS. Для сборки из исходников нужны [зависимости Tauri 2](https://v2.tauri.app/start/prerequisites/): Node.js, Rust и системный WebView (в Windows — WebView2).
 
 ```bash
 npm install

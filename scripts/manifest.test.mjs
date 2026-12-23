@@ -22,6 +22,7 @@ beforeAll(() => {
   put('appimage', 'Parsec_1.2.0_amd64.AppImage')
   put('deb', 'Parsec_1.2.0_amd64.deb')
   put('rpm', 'Parsec-1.2.0-1.x86_64.rpm')
+  put('macos', 'Parsec_1.2.0_aarch64.app.tar.gz')
   // Built without the key: no signature, not publishable
   put('rpm', 'Parsec-1.2.1-1.x86_64.rpm', false)
 })
@@ -34,6 +35,8 @@ describe('release manifest', () => {
     expect(collectArtifacts(bundle, '1.2.0', 'linux').map(a => a.file))
       .toEqual(['Parsec_1.2.0_amd64.AppImage', 'Parsec_1.2.0_amd64.deb', 'Parsec-1.2.0-1.x86_64.rpm'])
     expect(collectArtifacts(bundle, '1.2.1', 'linux')).toEqual([])
+    expect(collectArtifacts(bundle, '1.2.0', 'macos').map(a => a.file))
+      .toEqual(['Parsec_1.2.0_aarch64.app.tar.gz'])
     expect(collectArtifacts(bundle, '1.2.0', 'linux')[0].signature).toBe('sig-of-Parsec_1.2.0_amd64.AppImage')
   })
 
