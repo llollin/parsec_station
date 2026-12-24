@@ -61,6 +61,24 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify updater signing key
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo '::error::Set TAURI_SIGNING_PRIVATE_KEY to the contents of the Tauri private key file.'
+            exit 1
+          fi
+          probe_dir=$(mktemp -d)
+          trap 'rm -rf -- "$probe_dir"' EXIT
+          printf 'Parsec updater signing check\n' > "$probe_dir/check.txt"
+          if ! npx --no-install tauri signer sign "$probe_dir/check.txt"; then
+            echo '::error::Check the contents of TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD.'
+            exit 1
+          fi
+
       - name: Release notes
         id: notes
         run: node scripts/release-notes.mjs
