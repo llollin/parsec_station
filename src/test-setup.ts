@@ -4,7 +4,7 @@ setLocale('en')
 
 // Tests run in node, which has no local storage: a tiny stand-in for the
 // WebView's one (the stores and sessionFolders keep their data there)
-if (!('localStorage' in globalThis)) {
+if (typeof window === 'undefined') {
   const data = new Map<string, string>()
   Object.defineProperty(globalThis, 'localStorage', {
     value: {

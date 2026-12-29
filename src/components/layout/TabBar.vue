@@ -27,8 +27,8 @@
 
       <button
         class="tabbar__new-btn"
-        :title="t('tabBar.newSession')"
-        @click="ui.showNewSession = true"
+        :title="t('titleBar.quickConnect')"
+        @click="picker?.open()"
       >
         <PlusIcon :size="14" />
       </button>
@@ -63,10 +63,12 @@
     </div>
 
   </div>
+  <QuickConnect ref="picker" />
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import QuickConnect from '../sessions/QuickConnect.vue'
 import {
   XIcon, PlusIcon,
   TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, SquareTerminalIcon, LayoutGridIcon, RadioTowerIcon,
@@ -77,6 +79,7 @@ import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
 import { useI18n } from 'vue-i18n'
 
+const picker = ref<InstanceType<typeof QuickConnect>>()
 const tabs = useTabsStore()
 const ui = useUiStore()
 const { t } = useI18n()

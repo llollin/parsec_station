@@ -8,7 +8,7 @@ const pages: HelpPage[] = [
       {
         title: 'First connection',
         html: `<ul>
-<li>Click <strong>Quick Connect</strong> in the title bar, <strong>+</strong> on the tab bar, or press <kbd>Ctrl+Shift+T</kbd>.</li>
+<li>Click <strong>+</strong> on the tab bar and choose a saved or new session. To create a session you can also press <kbd>Ctrl+Shift+T</kbd>.</li>
 <li>Pick the connection type, enter the host, port and user. A saved password goes to the system password store, not to a file.</li>
 <li><strong>Save &amp; Connect</strong> opens a tab right away, <strong>Save Only</strong> adds the session to the list.</li>
 <li>A saved session opens with a double-click in the <strong>Sessions</strong> panel.</li>
@@ -135,7 +135,7 @@ const pages: HelpPage[] = [
       },
       {
         title: 'Macros',
-        html: `<p>A macro is a set of commands, one per line. It runs in the active terminal or in every connected one at once (after a confirmation). You can choose whether Enter is pressed after the last line.</p>`,
+        html: `<p>A macro is a set of commands, one per line. It runs in the active terminal or in every connected one at once (after a confirmation). You can choose whether Enter is pressed after the last line.</p><p>Import .sh copies the script into the macro. Review the code and select sh or bash. Run it in a compatible shell. Reimport to pick up later changes to the file.</p>`,
       },
     ],
   },

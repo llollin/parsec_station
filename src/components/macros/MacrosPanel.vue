@@ -50,8 +50,18 @@
               <span class="medit__label">{{ t('common.name') }}</span>
               <input ref="nameInput" v-model="draft.name" class="medit__input" :placeholder="t('macros.namePlaceholder')" />
             </label>
+            <div class="medit__check">
+              <input ref="scriptFile" hidden type="file" accept=".sh" @change="importScript" />
+              <button class="medit__btn medit__btn--ghost" @click="scriptFile?.click()">{{ t('common.importShell') }}</button>
+              <select v-model="draft.shell" class="medit__input" :aria-label="t('macros.commands')">
+                <option :value="undefined">{{ t('macros.commands') }}</option>
+                <option value="sh">sh</option>
+                <option value="bash">bash</option>
+              </select>
+            </div>
+            <small v-if="draft.shell">{{ t(validScript(draft.text) || !draft.text ? 'common.shellHint' : 'common.badShell') }}</small>
             <label class="medit__field">
-              <span class="medit__label">{{ t('macros.commands') }} <span class="medit__hint">{{ t('macros.onePerLine') }}</span></span>
+              <span v-if="!draft.shell" class="medit__label">{{ t('macros.commands') }} <span class="medit__hint">{{ t('macros.onePerLine') }}</span></span>
               <textarea
                 v-model="draft.text"
                 class="medit__input medit__textarea mono"
@@ -80,7 +90,7 @@ import { ref, computed, nextTick } from 'vue'
 import { PlayIcon, PencilIcon, Trash2Icon, PlusIcon, ZapIcon, CopyPlusIcon } from 'lucide-vue-next'
 import { useMacrosStore } from '@/stores/macros'
 import { useTabsStore } from '@/stores/tabs'
-import { macroToInput, type Macro } from '@/utils/macros'
+import { validScript, macroToInput, type Macro } from '@/utils/macros'
 import { hasTerminal, sendToTerminal } from '@/composables/terminalRegistry'
 import { confirmDialog, notify } from '@/utils/dialogs'
 import { useI18n } from 'vue-i18n'
@@ -130,7 +140,27 @@ async function removeMacro(m: Macro) {
 // ── Editor ────────────────────────────────────────────────────────────────
 const draft = ref<(Omit<Macro, 'id'> & { id?: string }) | null>(null)
 const nameInput = ref<HTMLInputElement>()
-const canSave = computed(() => !!draft.value?.name.trim() && !!draft.value.text.trim())
+const canSave = computed(() => !!draft.value?.name.trim() && !!draft.value.text.trim()
+  && (!draft.value.shell || validScript(draft.value.text)))
+
+const scriptFile = ref<HTMLInputElement>()
+async function importScript() {
+  const file = scriptFile.value?.files?.[0]
+  const current = draft.value
+  if (!file || !scriptFile.value || !current) return
+  scriptFile.value.value = ''
+  try {
+    if (file.size > 65536 || !/\.sh$/i.test(file.name)) throw new Error()
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
+    if (!validScript(text)) throw new Error()
+    if (current !== draft.value) return
+    current.name ||= file.name.replace(/\.sh$/i, '')
+    current.text = text.replace(/\r\n?/g, '\n')
+    current.shell = /^#![^\n]*\bbash\b/.test(text) ? 'bash' : 'sh'
+  } catch {
+    notify(t('common.badShell'), 'warning')
+  }
+}
 
 function edit(m: Macro | null) {
   draft.value = m ? { ...m } : { name: '', text: '', sendEnter: true }

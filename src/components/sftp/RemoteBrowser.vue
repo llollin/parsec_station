@@ -35,7 +35,7 @@
 
       <!-- File panel -->
       <template v-else>
-        <FilePanel
+        <FilePanel show-parent
           ref="panelRef"
           :label="source.proto === 'ftp' ? t('transfer.remoteFtp') : t('transfer.remote')"
           :path="path"
@@ -118,18 +118,26 @@
     <!-- Keyboard-interactive auth prompt (sidebar SSH session) -->
     <InputDialog
       v-if="kbdPrompt"
-      :title="t('terminal.authTitle', { host: kbdPrompt })"
-      :placeholder="t('transfer.response')"
+      :type="kbdPrompt.echo ? 'text' : 'password'"
+      :trim="false"
+      :title="t('terminal.authTitle', { host: kbdPrompt.canSave ? source?.tab.host : kbdPrompt.label })"
+      :placeholder="kbdPrompt.canSave ? t('common.password') : t('transfer.response')"
       :okLabel="t('terminal.authenticate')"
       @submit="submitKbd"
       @cancel="cancelKbd"
-    />
+    >
+      <label v-if="kbdPrompt.canSave" class="cred-save-password">
+        <input v-model="savePassword" type="checkbox" />
+        {{ t('common.savePassword') }}
+      </label>
+    </InputDialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { confirmDialog, notify } from '@/utils/dialogs'
-import { buildSshConfig } from '@/utils/sshConfig'
+import { useSessionsStore } from '@/stores/sessions'
+import { buildSshConfig, isSshPasswordPrompt } from '@/utils/sshConfig'
 import { backendError } from '@/utils/backendError'
 import { useI18n } from 'vue-i18n'
 import { ref, computed, watch, onUnmounted } from 'vue'
@@ -193,7 +201,12 @@ const transferPct = computed(() =>
   !transfer.value || !transfer.value.total ? 0
     : Math.round((transfer.value.transferred / transfer.value.total) * 100))
 
-const kbdPrompt = ref<string | null>(null)
+const sessions = useSessionsStore()
+const savePassword = ref(false)
+const kbdPrompt = ref<{
+  id: string; label: string; echo: boolean; canSave: boolean
+  remember: (answer: string) => void
+} | null>(null)
 let unlistenKbd: UnlistenFn | null = null
 let unlistenProgress: UnlistenFn | null = null
 
@@ -217,9 +230,22 @@ async function ensureSidebarSession(s: Source, force = false): Promise<boolean> 
   connError.value = ''
   cleanupConnListeners()
 
+  let passwordToSave: string | undefined
   unlistenKbd = await listen<{ prompts: { prompt: string; echo: boolean }[] }>(
     `ssh_keyboard_${s.sessionId}`,
-    (e) => { kbdPrompt.value = backendError(e.payload.prompts[0]?.prompt ?? '').replace(/:?\s*$/, '') || t('common.password') },
+    ({ payload: { prompts } }) => {
+      if (source.value?.sessionId !== s.sessionId) return
+      passwordToSave = undefined
+      savePassword.value = false
+      kbdPrompt.value = {
+        id: s.sessionId,
+        label: backendError(prompts[0]?.prompt ?? '').replace(/:?\s*$/, '') || t('common.password'),
+        echo: !!prompts[0]?.echo,
+        canSave: s.tab.authMode !== 'key' && isSshPasswordPrompt(prompts)
+          && sessions.allSessions.some(item => item.id === s.tab.sessionId),
+        remember: answer => { passwordToSave = answer },
+      }
+    },
   )
   listenProgress(s)
 
@@ -228,6 +254,11 @@ async function ensureSidebarSession(s: Source, force = false): Promise<boolean> 
       tabId: s.sessionId,
       config: buildSshConfig(s.tab),
     })
+    if (passwordToSave) {
+      sessions.updateSession(s.tab.sessionId, { password: passwordToSave })
+      s.tab.password = passwordToSave
+      passwordToSave = undefined
+    }
     sbConnected.add(baseId)
     connState.value = 'connected'
     return true
@@ -239,14 +270,16 @@ async function ensureSidebarSession(s: Source, force = false): Promise<boolean> 
 }
 
 async function submitKbd(answer: string) {
-  const s = source.value
+  const prompt = kbdPrompt.value
   kbdPrompt.value = null
-  if (s) await invoke('ssh_keyboard_response', { tabId: s.sessionId, answers: [answer] })
+  if (!prompt) return
+  if (prompt.canSave && savePassword.value) prompt.remember(answer)
+  await invoke('ssh_keyboard_response', { tabId: prompt.id, answers: [answer] })
 }
 function cancelKbd() {
-  const s = source.value
+  const prompt = kbdPrompt.value
   kbdPrompt.value = null
-  if (s) invoke('ssh_keyboard_response', { tabId: s.sessionId, answers: [] }).catch(() => {})
+  if (prompt) invoke('ssh_keyboard_response', { tabId: prompt.id, answers: [] }).catch(() => {})
 }
 
 // SFTP/FTP tabs have their own listeners; this one only feeds the sidebar's bar
@@ -259,6 +292,7 @@ async function listenProgress(s: Source) {
 }
 
 function cleanupConnListeners() {
+  cancelKbd()
   unlistenKbd?.(); unlistenKbd = null
   unlistenProgress?.(); unlistenProgress = null
 }
@@ -539,6 +573,7 @@ async function commitMkdir(name: string) {
 
 // Reload whenever the browsable connection changes.
 watch(() => source.value?.sessionId, () => {
+  cancelKbd()
   path.value = ''
   entries.value = []
   if (source.value) reload()
@@ -611,6 +646,14 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.cred-save-password {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 16px 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
 .rbrowser {
   display: flex;
   flex-direction: column;

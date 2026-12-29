@@ -84,6 +84,11 @@
       </div>
 
       <template v-else>
+        <button v-if="showParent && parentPath" class="fpanel__item fpanel__item--dir parent-row"
+          :title="t('files.goUp')" @click.stop="navigateUp">
+          <span class="fpanel__item-icon"><CornerUpLeftIcon :size="14" /></span>
+          {{ t('common.up') }}
+        </button>
         <div
           v-for="entry in sorted"
           :key="entry.path"
@@ -197,6 +202,7 @@ const props = defineProps<{
   path: string
   entries: FileEntry[]
   loading: boolean
+  showParent?: boolean
   /** Why the folder could not be read (shown instead of "empty") */
   error?: string
   active: boolean
@@ -840,6 +846,7 @@ defineExpose({
   word-break: break-word;
 }
 
+.parent-row { width: 100%; font-size: 12px; cursor: pointer; }
 .fpanel__item {
   display: flex;
   align-items: center;

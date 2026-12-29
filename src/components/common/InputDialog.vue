@@ -16,6 +16,7 @@
           @keydown.escape="$emit('cancel')"
           spellcheck="false"
         />
+        <slot />
         <div class="idlg-box__footer">
           <button class="idlg-btn idlg-btn--ghost" @click="$emit('cancel')">{{ cancelLabel }}</button>
           <button class="idlg-btn idlg-btn--primary" @click="onSubmit">{{ okLabel }}</button>

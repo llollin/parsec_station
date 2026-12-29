@@ -62,6 +62,7 @@ export const useTabsStore = defineStore('tabs', () => {
     if (!tabs.value.some(t => t.sessionId === sessionId)) {
       useSessionsStore().setSessionStatus(sessionId, 'idle')
     }
+    if (wasActive && useUiStore().activePanel === 'sftp') useUiStore().activePanel = 'sessions'
     if (wasActive && tabs.value.length > 0) {
       tabs.value[Math.min(idx, tabs.value.length - 1)].isActive = true
     }

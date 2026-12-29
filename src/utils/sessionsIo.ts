@@ -143,6 +143,7 @@ function normalizeMacros(raw: any): Macro[] {
       id: newId('m'),
       name: m.name,
       text: m.text,
+      ...(m.shell === 'sh' || m.shell === 'bash' ? { shell: m.shell } : {}),
       sendEnter: m.sendEnter !== false,
     })
   }
@@ -193,6 +194,7 @@ function normalizeGroup(raw: any, skipped: string[], ids: IdMap): SessionGroup {
   return {
     id: raw?.id === 'favorites' ? 'favorites' : newId('g'),
     name: String(raw?.name || t('io.importedFolder')),
+    ...(typeof raw?.icon === 'string' ? { icon: raw.icon } : {}),
     expanded: raw?.expanded !== false,
     sessions,
     children: (Array.isArray(raw?.children) ? raw.children : []).map((c: any) => normalizeGroup(c, skipped, ids)),

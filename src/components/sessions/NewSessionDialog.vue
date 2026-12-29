@@ -45,6 +45,10 @@
               <input v-model="form.name" class="field__input" :placeholder="t('sessionDialog.namePlaceholder')" />
             </div>
 
+            <div class="field field--span2">
+              <span class="field__label">{{ t('common.icon') }}</span>
+              <IconPicker v-model="form.icon" />
+            </div>
             <template v-if="isSerial">
               <div class="field">
                 <label class="field__label">{{ t('sessionDialog.serialPort') }} <span class="field__required">*</span></label>
@@ -380,6 +384,7 @@ import { useUiStore } from '@/stores/ui'
 import { useSessionsStore } from '@/stores/sessions'
 import { useTabsStore } from '@/stores/tabs'
 import { useSettingsStore } from '@/stores/settings'
+import IconPicker from './IconPicker.vue'
 import { groupDisplayName } from '@/utils/sessionView'
 import { useI18n } from 'vue-i18n'
 import { useBackdropClose } from '@/composables/useBackdropClose'
@@ -481,6 +486,7 @@ function buildGroupOptions(list: SessionGroup[], depth = 0): { id: string; label
 const groupOptions = computed(() => buildGroupOptions(sessions.groups))
 
 const form = ref({
+  icon: '',
   name: '',
   type: 'ssh' as SessionType,
   host: '',
@@ -554,6 +560,7 @@ watch(() => ui.editSessionId, (id) => {
   const s = sessions.allSessions.find(s => s.id === id)
   if (!s) return
   form.value = {
+    icon: s.icon ?? '',
     name: s.name,
     type: s.type,
     host: s.host,
@@ -561,7 +568,7 @@ watch(() => ui.editSessionId, (id) => {
     username: s.username ?? '',
     password: s.password ?? '',
     keyPath: s.keyPath ?? '',
-    group: s.group ?? sessions.groups[0]?.id ?? '',
+    group: s.group ?? sessions.allGroups.find(g => g.sessions.includes(s))?.id ?? sessions.groups[0]?.id ?? '',
     description: s.description ?? '',
   }
   authMode.value = s.authMode ?? 'password'
@@ -647,7 +654,7 @@ function closeDialog() {
 
 function resetForm() {
   form.value = {
-    name: '', type: 'ssh', host: '', port: 22,
+    icon: '', name: '', type: 'ssh', host: '', port: 22,
     username: '', password: '', keyPath: '',
     group: sessions.groups[0]?.id ?? '', description: '',
   }
@@ -790,7 +797,7 @@ function saveAndConnect() {
 /* Type grid */
 .type-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 6px;
 }
 

@@ -3,6 +3,17 @@ import type { MessageSchema } from './en'
 /** Russian messages. Plural choices have three forms: 1 файл | 2 файла | 5 файлов. */
 const ru: MessageSchema = {
   common: {
+    up: 'Наверх',
+    icon: 'Значок',
+    resetIcon: 'По умолчанию',
+    customIcon: 'Своё изображение',
+    badIcon: 'Выберите PNG, JPEG или WebP до 64 КБ',
+    root: 'В корень',
+    importShell: 'Импорт .sh',
+    shellHint: 'Скрипт сохраняется в макросе. Проверьте код перед запуском.',
+    badShell: 'Нужен непустой файл .sh в UTF-8 до 64 КБ без управляющих символов.',
+    noMatches: 'Нет подходящих сессий',
+
     ok: 'OK',
     cancel: 'Отмена',
     close: 'Закрыть',

@@ -1,7 +1,9 @@
 <template>
-  <div class="tree">
+  <div class="tree" @pointerdown="startMove" @pointermove="trackMove" @pointerup="finishMove"
+    @pointercancel="cancelMove" @lostpointercapture="cancelMove">
+    <div v-if="moving?.folder" data-target="" class="root-target">{{ t('common.root') }}</div>
     <!-- Search -->
-    <div class="tree__search">
+    <div v-show="!moving?.folder" class="tree__search">
       <SearchIcon :size="13" class="tree__search-icon" />
       <input
         v-model="sessions.searchQuery"
@@ -81,7 +83,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onUnmounted } from 'vue'
 import { SearchIcon, XIcon, PlusIcon, DownloadIcon, UploadIcon, FolderPlusIcon } from 'lucide-vue-next'
 import SessionGroupNode from './SessionGroupNode.vue'
 import SessionItem from './SessionItem.vue'
@@ -98,6 +100,69 @@ import { confirmDialog } from '@/utils/dialogs'
 import { useI18n } from 'vue-i18n'
 
 const sessions = useSessionsStore()
+
+// Tauri reserves native drag/drop for OS file uploads.
+type Move = { id: string; folder: boolean; x: number; y: number; pointer: number }
+let pending: Move | null = null
+const moving = ref<Move | null>(null)
+let highlighted: HTMLElement | null = null
+
+function startMove(e: PointerEvent) {
+  if (e.button || !e.isPrimary || ui.sessionGroupBy !== 'folders') return
+  const el = e.target as HTMLElement
+  if (el.closest('input,button,select')) return
+  const row = el.closest<HTMLElement>('[data-move]')
+  if (!row?.dataset.move) return
+  window.addEventListener('pointerup', cancelMove, { once: true })
+  pending = { id: row.dataset.move, folder: row.hasAttribute('data-target'), x: e.clientX, y: e.clientY, pointer: e.pointerId }
+}
+
+function trackMove(e: PointerEvent) {
+  if (!pending || pending.pointer !== e.pointerId) return
+  if (!e.buttons) return cancelMove()
+  if (!moving.value) {
+    if (Math.hypot(e.clientX - pending.x, e.clientY - pending.y) < 6) return
+    moving.value = pending
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    window.addEventListener('keydown', onMoveKey)
+  }
+  const el = document.elementFromPoint(e.clientX, e.clientY)
+  const body = el?.closest('.tree__body')
+  if (body) {
+    const box = body.getBoundingClientRect()
+    if (e.clientY < box.top + 24) body.scrollTop -= 14
+    if (e.clientY > box.bottom - 24) body.scrollTop += 14
+  }
+  highlighted?.classList.remove('drop-target')
+  highlighted = el?.closest<HTMLElement>('[data-target]') ?? null
+  highlighted?.classList.add('drop-target')
+}
+
+function finishMove(e: PointerEvent) {
+  const item = moving.value
+  const target = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-target]')?.dataset.target
+  cancelMove()
+  if (!item || target === undefined) return
+  if (item.folder) sessions.moveGroup(item.id, target || undefined)
+  else {
+    sessions.updateSession(item.id, { group: target, ...(target === 'favorites' ? { isFavorite: true } : {}) })
+    const group = sessions.allGroups.find(g => g.id === target)
+    if (group) group.expanded = true
+  }
+}
+
+function onMoveKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') cancelMove()
+}
+
+function cancelMove() {
+  pending = moving.value = null
+  highlighted?.classList.remove('drop-target')
+  highlighted = null
+  window.removeEventListener('pointerup', cancelMove)
+  window.removeEventListener('keydown', onMoveKey)
+}
+onUnmounted(cancelMove)
 const ui = useUiStore()
 const macros = useMacrosStore()
 const { t } = useI18n()
@@ -250,6 +315,8 @@ async function exportToFile() {
 </script>
 
 <style scoped>
+.tree :deep(.drop-target) { outline: 1px solid var(--accent-blue); background: var(--bg-active); }
+.root-target { padding: 6px; margin: 4px; border: 1px dashed var(--border-default); text-align: center; color: var(--text-secondary); }
 .tree {
   display: flex;
   flex-direction: column;

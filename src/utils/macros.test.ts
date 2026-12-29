@@ -21,3 +21,15 @@ describe('macroToInput', () => {
     expect(macroToInput({ text: '\n\n', sendEnter: true })).toBe('')
   })
 })
+
+describe('shell scripts', () => {
+  it('quotes single quotes, tabs, backslashes and CRLF without sending Enter', () => {
+    const input = macroToInput({ shell: 'bash', text: "echo 'a'\r\n\techo \\n", sendEnter: false })
+    expect(input).toBe("bash -c \"$(printf '%b' 'echo '\\''a'\\''\\n\\techo \\\\n')\"")
+  })
+
+  it('rejects terminal control sequences and sends valid scripts once', () => {
+    expect(macroToInput({ shell: 'sh', text: '\x1b[A', sendEnter: true })).toBe('')
+    expect(macroToInput({ shell: 'sh', text: 'ls\npwd', sendEnter: true }).split('\r')).toHaveLength(2)
+  })
+})

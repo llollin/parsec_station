@@ -136,3 +136,23 @@ describe('sessions store — importGroups', () => {
     expect(store.groups).toHaveLength(groupsBefore)
   })
 })
+
+describe('moving folders', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  it('moves a whole subtree and restores it to the root', () => {
+    const store = useSessionsStore()
+    const child = store.addGroup('Nested', 'homelab')
+    store.moveGroup('homelab', 'production')
+    expect(store.groups.find(g => g.id === 'production')?.children?.[0].children?.[0].id).toBe(child)
+    store.moveGroup('homelab')
+    expect(store.groups.find(g => g.id === 'homelab')?.sessions.length).toBe(4)
+  })
+
+  it('rejects cycles and missing destinations', () => {
+    const store = useSessionsStore()
+    const child = store.addGroup('Nested', 'homelab')
+    for (const id of ['homelab', child, 'missing']) store.moveGroup('homelab', id)
+    expect(store.groups.find(g => g.id === 'homelab')?.children?.[0].id).toBe(child)
+  })
+})

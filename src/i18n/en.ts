@@ -7,6 +7,17 @@
  */
 const en = {
   common: {
+    up: 'Up one level',
+    icon: 'Icon',
+    resetIcon: 'Default',
+    customIcon: 'Custom image',
+    badIcon: 'Choose PNG, JPEG or WebP up to 64 KB',
+    root: 'Move to root',
+    importShell: 'Import .sh',
+    shellHint: 'A copy is stored in the macro. Review it before running.',
+    badShell: 'Choose a non-empty UTF-8 .sh file up to 64 KB without control characters.',
+    noMatches: 'No matching sessions',
+
     ok: 'OK',
     cancel: 'Cancel',
     close: 'Close',

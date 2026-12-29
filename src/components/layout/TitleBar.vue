@@ -40,11 +40,6 @@
         v{{ updater.version }}
       </button>
 
-      <button class="titlebar__wc-btn" @click="ui.showNewSession = true">
-        <ZapIcon :size="12" />
-        {{ t('titleBar.quickConnect') }}
-      </button>
-      <div class="titlebar__sep" />
       <div class="titlebar__controls">
         <button class="wc wc--min" :title="t('titleBar.minimize')" @click="winMinimize"><MinusIcon :size="10"/></button>
         <button class="wc wc--max" :title="t('titleBar.maximize')" @click="winMaximize"><SquareIcon :size="10"/></button>
@@ -55,13 +50,11 @@
 </template>
 
 <script setup lang="ts">
-import { ZapIcon, MinusIcon, SquareIcon, XIcon, DownloadIcon, RefreshCwIcon } from 'lucide-vue-next'
+import { MinusIcon, SquareIcon, XIcon, DownloadIcon, RefreshCwIcon } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
-import { useUiStore } from '@/stores/ui'
 import { useUpdaterStore } from '@/stores/updater'
 import logoUrl from '@/assets/logo.png'
 
-const ui = useUiStore()
 const updater = useUpdaterStore()
 const { t } = useI18n()
 
@@ -127,27 +120,6 @@ async function winClose() {
 
 .titlebar__drag-region { flex: 1; }
 
-.titlebar__sep {
-  width: 1px;
-  height: 16px;
-  background: var(--border-default);
-  margin: 0 8px;
-}
-
-.titlebar__wc-btn {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 10px;
-  background: var(--accent-blue);
-  color: var(--accent-fg);
-  border-radius: var(--r-sm);
-  font-size: 12px;
-  font-weight: 500;
-  transition: opacity var(--ease-fast);
-}
-.titlebar__wc-btn:hover { opacity: .85; }
 
 .titlebar__update {
   display: flex;

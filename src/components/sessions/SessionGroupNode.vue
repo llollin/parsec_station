@@ -3,6 +3,8 @@
     <!-- Group header -->
     <div
       class="node__header"
+      :data-move="!group.virtual && group.id !== 'favorites' ? group.id : undefined"
+      :data-target="group.virtual ? undefined : group.id"
       :class="{ 'node__header--renaming': renamingId === group.id }"
       role="button"
       tabindex="0"
@@ -14,7 +16,8 @@
         :size="12"
         class="node__chevron"
       />
-      <FolderIcon v-if="group.id !== 'favorites'" :size="13" class="node__folder-icon" />
+      <TreeIcon v-if="group.icon" :value="group.icon" />
+      <FolderIcon v-else-if="group.id !== 'favorites'" :size="13" class="node__folder-icon" />
       <StarIcon v-else :size="13" class="node__star-icon" />
 
       <!-- Inline rename input -->
@@ -40,6 +43,7 @@
 
       <!-- Hover actions (not shown during rename) -->
       <div v-if="renamingId !== group.id && !group.virtual" class="node__actions">
+        <button class="node__action" :title="t('common.icon')" @click.stop="picking = !picking"><PaletteIcon :size="11" /></button>
         <button class="node__action" :title="t('group.newSubfolder')" @click.stop="addSubfolder">
           <FolderPlusIcon :size="10" />
         </button>
@@ -59,6 +63,8 @@
         </button>
       </div>
     </div>
+
+    <IconPicker v-if="picking" :model-value="group.icon" @update:model-value="setIcon" />
 
     <!-- Inline delete confirmation -->
     <div v-if="deleting" class="node__confirm">
@@ -98,9 +104,11 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted } from 'vue'
 import {
-  ChevronDownIcon, ChevronRightIcon, FolderIcon, StarIcon,
+  PaletteIcon, ChevronDownIcon, ChevronRightIcon, FolderIcon, StarIcon,
   PlusIcon, PencilIcon, Trash2Icon, FolderPlusIcon,
 } from 'lucide-vue-next'
+import IconPicker from './IconPicker.vue'
+import TreeIcon from './TreeIcon.vue'
 import SessionItem from './SessionItem.vue'
 import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
@@ -113,6 +121,13 @@ const props = defineProps<{ group: SessionGroup; depth: number }>()
 const sessions = useSessionsStore()
 const ui = useUiStore()
 const { t } = useI18n()
+
+const picking = ref(false)
+function setIcon(icon: string) {
+  const stored = sessions.allGroups.find(g => g.id === props.group.id)
+  if (stored) stored.icon = icon
+  picking.value = false
+}
 
 function countSessions(g: SessionGroup): number {
   return g.sessions.length + (g.children ?? []).reduce((acc, c) => acc + countSessions(c), 0)
@@ -192,6 +207,7 @@ function newSessionHere() {
 .node { margin-bottom: 2px; }
 
 .node__header {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -201,12 +217,11 @@ function newSessionHere() {
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: .06em;
-  text-transform: uppercase;
+  letter-spacing: .01em;
   transition: background var(--ease-fast);
 }
 .node__header:hover { background: var(--bg-hover); }
-.node__header:hover .node__actions { opacity: 1; }
+.node__header:hover .node__actions, .node__actions:focus-within { opacity: 1; pointer-events: auto; }
 .node__header:hover .node__count { opacity: 0; }
 .node__header--renaming { background: var(--bg-hover); cursor: default; }
 
@@ -217,10 +232,13 @@ function newSessionHere() {
 .node__name {
   flex: 1;
   text-align: left;
-  cursor: text;
+  cursor: grab;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .node__name:not(.node__name--top) {
-  text-transform: none;
   font-weight: 500;
 }
 
@@ -244,13 +262,16 @@ function newSessionHere() {
   border-radius: var(--r-xs);
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: .06em;
-  text-transform: uppercase;
+  letter-spacing: .01em;
   color: var(--text-primary);
   outline: none;
 }
 
 .node__actions {
+  position: absolute;
+  right: 4px;
+  background: var(--bg-hover);
+  pointer-events: none;
   display: flex;
   align-items: center;
   gap: 1px;

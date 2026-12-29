@@ -11,8 +11,13 @@
           <button class="dialog__close" :title="t('settings.closeEsc')" @click="close"><XIcon :size="16" /></button>
         </div>
 
-        <div class="dialog__body">
-          <section class="section">
+        <nav class="pages">
+          <button v-for="key in pages" :key="key" :aria-pressed="page === key" @click="page = key">
+            {{ t('settings.' + key) }}
+          </button>
+        </nav>
+        <div :key="page" class="dialog__body">
+          <section v-if="page === 'interface'" class="section">
             <h3 class="section__title">{{ t('settings.interface') }}</h3>
             <div class="grid">
               <label class="field">
@@ -25,7 +30,7 @@
             </div>
           </section>
 
-          <section class="section">
+          <section v-if="page === 'appearance'" class="section">
             <h3 class="section__title">{{ t('settings.appearance') }}</h3>
             <div class="schemes">
               <button
@@ -93,7 +98,7 @@
             </div>
           </section>
 
-          <section class="section">
+          <section v-if="page === 'terminal'" class="section">
             <h3 class="section__title">{{ t('settings.terminal') }}</h3>
             <div class="grid">
               <label class="field">
@@ -133,7 +138,7 @@
             </div>
           </section>
 
-          <section class="section">
+          <section v-if="page === 'connections'" class="section">
             <h3 class="section__title">{{ t('settings.connections') }}</h3>
             <div class="grid">
               <label class="field">
@@ -161,7 +166,7 @@
             </div>
           </section>
 
-          <section class="section">
+          <section v-if="page === 'files'" class="section">
             <h3 class="section__title">{{ t('settings.files') }}</h3>
             <div class="grid">
               <label class="field check--span2">
@@ -198,7 +203,7 @@
             </div>
           </section>
 
-          <section class="section">
+          <section v-if="page === 'updates'" class="section">
             <h3 class="section__title">{{ t('settings.updates') }}</h3>
             <div class="update-row">
               <label class="check">
@@ -241,6 +246,8 @@ import { useUpdaterStore } from '@/stores/updater'
 import { getColorScheme, schemePreview, type ColorScheme, type SchemeKind } from '@/utils/colorSchemes'
 import { APP_VERSION } from '@/appVersion'
 
+const pages = ['interface', 'appearance', 'terminal', 'connections', 'files', 'updates'] as const
+const page = ref<typeof pages[number]>('interface')
 const { t } = useI18n()
 
 // No label → translated "System monospace"
@@ -325,7 +332,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   animation: fade-in var(--ease-normal);
 }
 .dialog {
-  width: 540px;
+  width: 640px;
+  height: 610px;
   max-width: calc(100vw - 32px);
   max-height: 88vh;
   display: flex;
@@ -366,7 +374,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   color: var(--text-muted);
 }
 .dialog__close:hover { color: var(--text-primary); background: var(--bg-hover); }
-.dialog__body { padding: 8px 20px 16px; overflow-y: auto; }
+.pages { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 16px; border-bottom: 1px solid var(--border-subtle); }
+.pages button { padding: 6px 8px; border-radius: var(--r-sm); color: var(--text-secondary); font-size: 12px; }
+.pages button:hover { background: var(--bg-hover); }
+.pages button[aria-pressed=true] { color: var(--accent-blue); background: var(--bg-active); }
+.dialog__body { flex: 1; padding: 8px 20px 16px; overflow-y: auto; }
 
 .section { margin-top: 12px; }
 .section__title {

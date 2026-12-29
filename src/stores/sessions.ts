@@ -186,6 +186,18 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (g && name.trim()) g.name = name.trim()
   }
 
+  function moveGroup(id: string, parentId?: string) {
+    const group = findGroup(id)
+    const parent = parentId ? findGroup(parentId) : undefined
+    if (!group || id === 'favorites' || (parentId && !parent)) return
+    if (parent && findGroup(parent.id, [group])) return
+    const list = parent ? (parent.children ??= []) : groups.value
+    if (list.includes(group)) return
+    removeGroupFromList(id, groups.value)
+    list.push(group)
+    if (parent) parent.expanded = true
+  }
+
   function removeGroup(id: string) {
     removeGroupFromList(id, groups.value)
   }
@@ -271,7 +283,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       const created = !group
       if (!group) {
         const id = findGroup(incoming.id) ? `g${Date.now().toString(36)}i${seq++}` : incoming.id
-        group = { id, name: incoming.name, expanded: incoming.expanded, sessions: [], children: [] }
+        group = { id, name: incoming.name, icon: incoming.icon, expanded: incoming.expanded, sessions: [], children: [] }
         target.push(group)
       }
       for (const s of incoming.sessions) {
@@ -321,6 +333,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     connectedCount, totalCount, allSessions, allGroups,
     loadFromFile,
     toggleGroup, toggleFavorite, addSession, setSessionStatus, addGroup, renameGroup, removeGroup, removeSession, updateSession, touchLastConnected,
-    importGroups, duplicateSession,
+    importGroups, duplicateSession, moveGroup,
   }
 })

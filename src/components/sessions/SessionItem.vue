@@ -1,12 +1,14 @@
 <template>
   <div
     class="session-item"
+    :data-move="session.id"
     :class="[`session-item--${session.status}`]"
     @dblclick="tabs.open(session)"
     @contextmenu.prevent="openMenu"
   >
     <span class="session-item__dot" :class="`dot--${session.status}`" />
 
+    <TreeIcon v-if="session.icon" :value="session.icon" />
     <div class="session-item__info">
       <span class="session-item__name truncate">{{ session.name }}</span>
       <span class="session-item__meta truncate mono">
@@ -14,6 +16,10 @@
       </span>
     </div>
 
+    <span v-if="auth" class="auth" :title="auth" :aria-label="auth">
+      <KeyRoundIcon v-if="usesKey" :size="12" />
+      <LockIcon v-else :size="12" />
+    </span>
     <span class="session-item__type" :class="`type--${session.type}`">
       {{ SESSION_LABELS[session.type] }}
     </span>
@@ -115,8 +121,9 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import {
-  PlayIcon, StarIcon, MoreHorizontalIcon, PencilIcon, Trash2Icon, CopyIcon, FolderOpenIcon, SquareTerminalIcon,
+  KeyRoundIcon, LockIcon, PlayIcon, StarIcon, MoreHorizontalIcon, PencilIcon, Trash2Icon, CopyIcon, FolderOpenIcon, SquareTerminalIcon,
 } from 'lucide-vue-next'
+import TreeIcon from './TreeIcon.vue'
 import type { Session, SessionType } from '@/types'
 import { SESSION_LABELS } from '@/types'
 import { useTabsStore, alternateMode } from '@/stores/tabs'
@@ -130,6 +137,13 @@ const tabs = useTabsStore()
 const sessionsStore = useSessionsStore()
 const ui = useUiStore()
 const { t } = useI18n()
+
+const usesKey = computed(() => ['ssh', 'sftp'].includes(props.session.type) && props.session.authMode === 'key')
+const auth = computed(() => {
+  const s = props.session
+  if (['serial', 'local', 'telnet'].includes(s.type) || (s.type === 'ftp' && s.username === 'anonymous')) return ''
+  return usesKey.value ? t('sessionDialog.privateKey') : t('common.password')
+})
 
 const showMenu = ref(false)
 const confirmingDelete = ref(false)
@@ -219,7 +233,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
   position: relative;
 }
 .session-item:hover { background: var(--bg-hover); }
-.session-item:hover .session-item__actions { opacity: 1; }
+.session-item:hover .session-item__actions, .session-item__actions:focus-within { opacity: 1; pointer-events: auto; }
 .session-item:hover .session-item__type { opacity: 0; }
 
 /* Status dot */
@@ -255,6 +269,9 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
   letter-spacing: .01em;
 }
 
+.auth { display: flex; color: var(--text-muted); }
+.session-item:hover .auth { opacity: 0; }
+.session-item:hover .session-item__actions { background: var(--bg-hover); }
 /* Type badge */
 .session-item__type {
   font-size: 10px;
@@ -276,6 +293,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
 /* Actions (revealed on hover) */
 .session-item__actions {
   position: absolute;
+  pointer-events: none;
   right: 6px;
   top: 50%;
   transform: translateY(-50%);
