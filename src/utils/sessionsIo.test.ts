@@ -164,3 +164,22 @@ describe('passwords in exports', () => {
     await expect(decryptSecrets(enc, 'wrong')).rejects.toBeInstanceOf(WrongPasswordError)
   })
 })
+
+describe('macro portability', () => {
+  it('remaps session links and preserves folder and parameter mode without local paths or hotkeys', () => {
+    const json = exportSessions([{ id: 'g', name: 'Demo', sessions: [session({})], expanded: true }], [{
+      id: 'm', name: 'demo', text: 'echo {{name}}', sendEnter: true, shell: 'bash',
+      folder: 'Tools', sessionId: 's1', parameters: true, filePath: '/private/demo.sh', shortcut: 3,
+    }])
+    expect(json).not.toContain('/private')
+    expect(json).not.toContain('shortcut')
+    const data = JSON.parse(json)
+    Object.assign(data.macros[0], { filePath: '/untrusted.sh', shortcut: 1 })
+    const imported = parseImport(JSON.stringify(data))
+    expect(imported.macros[0]).toMatchObject({
+      folder: 'Tools', parameters: true, shell: 'bash', sessionId: imported.groups[0].sessions[0].id,
+    })
+    expect(imported.macros[0].filePath).toBeUndefined()
+    expect(imported.macros[0].shortcut).toBeUndefined()
+  })
+})

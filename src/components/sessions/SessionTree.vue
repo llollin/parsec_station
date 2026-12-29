@@ -338,7 +338,11 @@ async function importSessions() {
         }
       }
     }
-    const { added, duplicates, passwords } = sessions.importGroups(groups)
+    const resolved = new Map<string, string>()
+    const { added, duplicates, passwords } = sessions.importGroups(groups, resolved)
+    for (const macro of importedMacros) {
+      if (macro.sessionId !== undefined) macro.sessionId = resolved.get(macro.sessionId) ?? ''
+    }
     const addedMacros = macros.importMacros(importedMacros)
 
     const parts = [t('io.imported', added)]

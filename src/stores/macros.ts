@@ -49,12 +49,13 @@ export const useMacrosStore = defineStore('macros', () => {
     macros.value = macros.value.filter(m => m.id !== id)
   }
 
-  /** Adds imported macros, skipping ones that already exist (same name and text). */
+  /** Adds imported macros, skipping matching commands with the same scope and behavior. */
   function importMacros(incoming: Macro[]): number {
-    const known = new Set(macros.value.map(m => `${m.name}\0${m.shell ?? ''}\0${m.text}`))
+    const identity = (m: Macro) => JSON.stringify([m.name, m.shell, m.text, m.sessionId, m.folder, !!m.parameters, m.sendEnter])
+    const known = new Set(macros.value.map(identity))
     let added = 0
     for (const m of incoming) {
-      const key = `${m.name}\0${m.shell ?? ''}\0${m.text}`
+      const key = identity(m)
       if (known.has(key)) continue
       known.add(key)
       macros.value.push({ ...m, id: `m${Date.now().toString(36)}${added}` })

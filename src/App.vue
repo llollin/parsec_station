@@ -5,6 +5,7 @@
   <KeysDialog v-if="ui.showKeys" />
   <HelpDialog v-if="ui.showHelp" />
   <WhatsNewDialog v-if="ui.showWhatsNew" />
+  <MacroPreview v-if="pendingRun" />
   <HostKeyDialog />
   <Toasts />
 </template>
@@ -13,6 +14,8 @@
 import { onMounted } from 'vue'
 import AppShell from '@/components/layout/AppShell.vue'
 import NewSessionDialog from '@/components/sessions/NewSessionDialog.vue'
+import { pendingRun } from '@/composables/macroRunner'
+import MacroPreview from '@/components/macros/MacroPreview.vue'
 import HostKeyDialog from '@/components/common/HostKeyDialog.vue'
 import Toasts from '@/components/common/Toasts.vue'
 import KeysDialog from '@/components/keys/KeysDialog.vue'

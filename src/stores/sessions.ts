@@ -292,13 +292,11 @@ export const useSessionsStore = defineStore('sessions', () => {
    * level are merged; sessions that already exist (same type, host, port and
    * user) are skipped, so importing the same file twice adds nothing.
    */
-  function importGroups(imported: SessionGroup[]): { added: number; duplicates: number; passwords: number } {
+  function importGroups(imported: SessionGroup[], resolved = new Map<string, string>()): { added: number; duplicates: number; passwords: number } {
     const known = new Map(allSessions.value.map(s => [sessionKey(s), s.id]))
     // Taken before merging: reading allSessions mid-merge would cache it without
     // the sessions still being added to new folders
     const existingById = new Map(allSessions.value.map(s => [s.id, s]))
-    // Imported id → id of the session it ended up as (itself, or an existing duplicate)
-    const resolved = new Map<string, string>()
     const addedSessions: Session[] = []
     let added = 0
     let duplicates = 0

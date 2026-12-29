@@ -1,4 +1,6 @@
 import { onMounted, onUnmounted } from 'vue'
+import { runMacro, pendingRun } from './macroRunner'
+import { useMacrosStore } from '@/stores/macros'
 import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
 import type { MessageSchema } from '@/i18n/en'
@@ -49,7 +51,17 @@ export function useHotkeys() {
   const ui   = useUiStore()
 
   function onKeyDown(e: KeyboardEvent) {
-    if (ui.showQuickConnect) return
+    if (ui.showQuickConnect || pendingRun.value) return
+    if (e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && /^Digit[1-9]$/.test(e.code)
+      && !document.querySelector('[role="dialog"], .term-creds, .cred-box')) {
+      const macro = useMacrosStore().macros.find(m => m.shortcut === Number(e.code.slice(-1)))
+      if (macro) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (!e.repeat) void runMacro(macro)
+      }
+      return
+    }
     if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyP' && !document.querySelector('[role="dialog"]')) {
       e.preventDefault()
       e.stopPropagation()

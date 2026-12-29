@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { macroToInput } from './macros'
+import { macroToInput, fillParameters, parameterNames, decodeScript, matchesSession } from './macros'
 
 describe('macroToInput', () => {
   it('sends each line followed by Enter', () => {
@@ -31,5 +31,29 @@ describe('shell scripts', () => {
   it('rejects terminal control sequences and sends valid scripts once', () => {
     expect(macroToInput({ shell: 'sh', text: '\x1b[A', sendEnter: true })).toBe('')
     expect(macroToInput({ shell: 'sh', text: 'ls\npwd', sendEnter: true }).split('\r')).toHaveLength(2)
+  })
+})
+
+describe('parameterized and linked macros', () => {
+  it('collects unique names and never reinterprets substituted values', () => {
+    const text = 'echo {{ host }} {{port}} {{host}} {{.ID}}'
+    expect(parameterNames(text)).toEqual(['host', 'port'])
+    expect(fillParameters(text, new Map([['host', '{{port}}'], ['port', '$&']])))
+      .toBe('echo {{port}} $& {{port}} {{.ID}}')
+  })
+
+  it('validates UTF-8 scripts and normalizes newlines', () => {
+    const encode = (value: string) => new TextEncoder().encode(value).buffer
+    expect(decodeScript(encode('echo test\r\n'))).toBe('echo test\n')
+    expect(() => decodeScript(encode('a'.repeat(65537)))).toThrow()
+    expect(() => decodeScript(encode('echo \x1b'))).toThrow()
+    expect(() => decodeScript(Uint8Array.from([0xff]).buffer)).toThrow()
+  })
+
+  it('does not broaden a missing session binding to other terminals', () => {
+    const macro = { id: 'm', name: 'one', text: 'ls', sendEnter: true }
+    expect(matchesSession(macro, 's1')).toBe(true)
+    expect(matchesSession({ ...macro, sessionId: 's1' }, 's2')).toBe(false)
+    expect(matchesSession({ ...macro, sessionId: '' }, 's2')).toBe(false)
   })
 })

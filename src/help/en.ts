@@ -136,7 +136,7 @@ const pages: HelpPage[] = [
       },
       {
         title: 'Macros',
-        html: `<p>A macro is a set of commands, one per line. It runs in the active terminal or in every connected one at once (after a confirmation). You can choose whether Enter is pressed after the last line.</p><p>Import .sh copies the script into the macro. Review the code and select sh or bash. Run it in a compatible shell. Reimport to pick up later changes to the file.</p>`,
+        html: `<p>A macro is a set of commands, one per line. It runs in the active terminal or in every connected one at once (after a confirmation). You can choose whether Enter is pressed after the last line.</p><p>Import .sh copies the script into the macro. Review the code and select sh or bash. Run it in a compatible shell. Use Link .sh to reload the current script and review it on every run. Only the saved snapshot is exported, without the local path or shortcut.</p><p>Enter a folder to group macros, select a session to limit where a macro can run and assign Ctrl+Alt+1…9. Shortcuts work even with the panel closed.</p><p>Enable Parameters and add <code>{{name}}</code> to a command. Enter its value when running and check the preview. Substitution is literal, so account for shell quoting and special characters.</p>`,
       },
     ],
   },

@@ -54,7 +54,8 @@ export function exportSessions(groups: SessionGroup[], macros: Macro[] = [], sec
     version: EXPORT_VERSION,
     exportedAt: new Date().toISOString(),
     groups: groups.map(sanitizeGroup),
-    macros,
+    // Machine-local links and keyboard bindings never come from an imported file.
+    macros: macros.map(({ filePath: _path, shortcut: _key, ...macro }) => macro),
     ...(secrets ? { secrets } : {}),
   }, null, 2)
 }
@@ -134,7 +135,7 @@ export function applySecrets(result: ImportResult, secrets: Record<string, Sessi
 }
 
 /** Keeps only well-formed macro entries from an imported file. */
-function normalizeMacros(raw: any): Macro[] {
+function normalizeMacros(raw: any, ids: IdMap): Macro[] {
   if (!Array.isArray(raw)) return []
   const macros: Macro[] = []
   for (const m of raw) {
@@ -144,6 +145,9 @@ function normalizeMacros(raw: any): Macro[] {
       name: m.name,
       text: m.text,
       ...(m.shell === 'sh' || m.shell === 'bash' ? { shell: m.shell } : {}),
+      ...(typeof m.folder === 'string' ? { folder: m.folder.trim() } : {}),
+      ...(m.parameters === true ? { parameters: true } : {}),
+      ...(m.sessionId !== undefined ? { sessionId: ids.get(m.sessionId) ?? '' } : {}),
       sendEnter: m.sendEnter !== false,
     })
   }
@@ -224,7 +228,7 @@ function parseParsecJson(text: string): ImportResult {
     if (!mapped) skipped.push(t('io.skipJump', { name: s.name }))
     s.jumpSessionId = mapped
   })
-  const macros = Array.isArray(data) ? [] : normalizeMacros(data?.macros)
+  const macros = Array.isArray(data) ? [] : normalizeMacros(data?.macros, ids)
   const secrets = !Array.isArray(data) && isEncryptedSecrets(data?.secrets) ? data.secrets : undefined
   return { groups: result, macros, skipped, secrets, ids }
 }
