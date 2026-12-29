@@ -102,7 +102,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         flattenGroups(saved).forEach(g => g.sessions.forEach(s => {
           s.status = 'idle'
           // Sessions kept in the Favorites folder count as starred
-          if (g.id === 'favorites') s.isFavorite = true
+          if (g.id === 'favorites') s.isFavorite ??= true
         }))
         // Older versions changed `group` on edit without moving the session
         const all = flattenGroups(saved)
@@ -184,6 +184,33 @@ export const useSessionsStore = defineStore('sessions', () => {
   function renameGroup(id: string, name: string) {
     const g = findGroup(id)
     if (g && name.trim()) g.name = name.trim()
+  }
+
+  function moveSessions(ids: string[], targetId: string, anchor?: string, after = false) {
+    const target = findGroup(targetId)
+    const selected = new Set(ids)
+    if (!target || (anchor && (selected.has(anchor) || !target.sessions.some(s => s.id === anchor)))) return
+    const items = allSessions.value.filter(s => selected.has(s.id))
+    if (!items.length) return
+    for (const g of allGroups.value) {
+      if (g.sessions.some(s => selected.has(s.id))) g.sessions = g.sessions.filter(s => !selected.has(s.id))
+    }
+    for (const item of items) {
+      item.group = target.id
+      if (target.id === 'favorites') item.isFavorite = true
+    }
+    const index = anchor ? target.sessions.findIndex(s => s.id === anchor) + Number(after) : target.sessions.length
+    target.sessions.splice(index, 0, ...items)
+    target.expanded = true
+  }
+
+  function reorderGroup(id: string, anchor: string, after: boolean) {
+    if (id === anchor || id === 'favorites' || anchor === 'favorites') return
+    const siblings = [groups.value, ...allGroups.value.map(g => g.children ?? [])]
+      .find(list => list.some(g => g.id === id) && list.some(g => g.id === anchor))
+    if (!siblings) return
+    const [item] = siblings.splice(siblings.findIndex(g => g.id === id), 1)
+    siblings.splice(siblings.findIndex(g => g.id === anchor) + Number(after), 0, item)
   }
 
   function moveGroup(id: string, parentId?: string) {
@@ -283,7 +310,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       const created = !group
       if (!group) {
         const id = findGroup(incoming.id) ? `g${Date.now().toString(36)}i${seq++}` : incoming.id
-        group = { id, name: incoming.name, icon: incoming.icon, expanded: incoming.expanded, sessions: [], children: [] }
+        group = { id, name: incoming.name, icon: incoming.icon, color: incoming.color, expanded: incoming.expanded, sessions: [], children: [] }
         target.push(group)
       }
       for (const s of incoming.sessions) {
@@ -333,6 +360,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     connectedCount, totalCount, allSessions, allGroups,
     loadFromFile,
     toggleGroup, toggleFavorite, addSession, setSessionStatus, addGroup, renameGroup, removeGroup, removeSession, updateSession, touchLastConnected,
-    importGroups, duplicateSession, moveGroup,
+    importGroups, duplicateSession, moveGroup, moveSessions, reorderGroup,
   }
 })

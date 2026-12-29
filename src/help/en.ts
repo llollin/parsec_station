@@ -32,6 +32,7 @@ const pages: HelpPage[] = [
         title: 'Left bar',
         html: `<ul>
 <li><strong>Sessions</strong> — saved connections, folders and favorites. The number on the icon is how many connections are open.</li>
+<li>Search with Ctrl+P. Select sessions with Ctrl or Shift to move, color or star them together. In manual order, drag onto a session or the top or bottom edge of a sibling folder to reorder. Drop in the middle of a folder to move inside it. Right-click a folder for more actions.</li>
 <li><strong>File Manager</strong> — files of the active tab’s server: SSH, SFTP or FTP.</li>
 <li><strong>Macros</strong> — saved terminal commands.</li>
 <li>At the bottom — <strong>SSH keys</strong>, <strong>Help</strong> and <strong>Settings</strong>.</li>

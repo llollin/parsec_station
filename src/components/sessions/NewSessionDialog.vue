@@ -47,6 +47,7 @@
 
             <div class="field field--span2">
               <span class="field__label">{{ t('common.icon') }}</span>
+              <ColorPicker v-model="form.color" />
               <IconPicker v-model="form.icon" />
             </div>
             <template v-if="isSerial">
@@ -384,6 +385,7 @@ import { useUiStore } from '@/stores/ui'
 import { useSessionsStore } from '@/stores/sessions'
 import { useTabsStore } from '@/stores/tabs'
 import { useSettingsStore } from '@/stores/settings'
+import ColorPicker from './ColorPicker.vue'
 import IconPicker from './IconPicker.vue'
 import { groupDisplayName } from '@/utils/sessionView'
 import { useI18n } from 'vue-i18n'
@@ -486,7 +488,7 @@ function buildGroupOptions(list: SessionGroup[], depth = 0): { id: string; label
 const groupOptions = computed(() => buildGroupOptions(sessions.groups))
 
 const form = ref({
-  icon: '',
+  color: '', icon: '',
   name: '',
   type: 'ssh' as SessionType,
   host: '',
@@ -560,6 +562,7 @@ watch(() => ui.editSessionId, (id) => {
   const s = sessions.allSessions.find(s => s.id === id)
   if (!s) return
   form.value = {
+    color: s.color ?? '',
     icon: s.icon ?? '',
     name: s.name,
     type: s.type,
@@ -654,7 +657,7 @@ function closeDialog() {
 
 function resetForm() {
   form.value = {
-    icon: '', name: '', type: 'ssh', host: '', port: 22,
+    color: '', icon: '', name: '', type: 'ssh', host: '', port: 22,
     username: '', password: '', keyPath: '',
     group: sessions.groups[0]?.id ?? '', description: '',
   }

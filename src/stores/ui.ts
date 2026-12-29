@@ -35,6 +35,7 @@ function loadViewPrefs(): { sort?: SessionSort; groupBy?: SessionGroupBy; collap
 export const useUiStore = defineStore('ui', () => {
   const sidebarOpen    = ref(true)
   const activePanel    = ref<ActivityPanel>('sessions')
+  const showQuickConnect = ref(false)
   const showNewSession = ref(false)
   const showSettings   = ref(false)
   const showKeys       = ref(false)
@@ -124,7 +125,7 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   return {
-    sidebarOpen, activePanel, showNewSession, showSettings, showKeys, showHelp, helpPage, showWhatsNew, showFilePanel, sidebarWidth, editSessionId, presetType, presetGroup, pendingRenameGroupId,
+    sidebarOpen, activePanel, showQuickConnect, showNewSession, showSettings, showKeys, showHelp, helpPage, showWhatsNew, showFilePanel, sidebarWidth, editSessionId, presetType, presetGroup, pendingRenameGroupId,
     sessionSort, sessionGroupBy, collapsedVirtual, toasts, tileTabs, multiExec,
     toast,
     toggleSidebar, setPanel, setSidebarWidth, showFileBrowser, openEditSession, openNewSession, openHelp, toggleVirtualGroup,

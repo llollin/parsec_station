@@ -8,6 +8,7 @@
       :class="{ 'node__header--renaming': renamingId === group.id }"
       role="button"
       tabindex="0"
+      @contextmenu.prevent="openMenu"
       @click="toggle"
       @keydown.enter.space.prevent="toggle"
     >
@@ -16,6 +17,7 @@
         :size="12"
         class="node__chevron"
       />
+      <span v-if="group.color" class="marker" :style="{ backgroundColor: group.color }" />
       <TreeIcon v-if="group.icon" :value="group.icon" />
       <FolderIcon v-else-if="group.id !== 'favorites'" :size="13" class="node__folder-icon" />
       <StarIcon v-else :size="13" class="node__star-icon" />
@@ -64,7 +66,19 @@
       </div>
     </div>
 
-    <IconPicker v-if="picking" :model-value="group.icon" @update:model-value="setIcon" />
+    <div v-if="picking">
+      <ColorPicker :model-value="group.color" @update:model-value="setColor" />
+      <IconPicker :model-value="group.icon" @update:model-value="setIcon" />
+    </div>
+    <div v-if="!group.virtual" ref="menu" popover class="folder-menu" @click="menu?.hidePopover()">
+      <button @click="newSessionHere">{{ t('group.newSessionHere') }}</button>
+      <button @click="addSubfolder">{{ t('group.newSubfolder') }}</button>
+      <button @click="startRename(group)">{{ t('common.rename') }}</button>
+      <button @click="picking = true">{{ t('common.icon') }}</button>
+      <ColorPicker :model-value="group.color" @update:model-value="setColor" />
+      <button v-if="depth" @click="sessions.moveGroup(group.id)">{{ t('common.root') }}</button>
+      <button v-if="group.id !== 'favorites'" class="danger" @click="requestDelete">{{ t('common.delete') }}</button>
+    </div>
 
     <!-- Inline delete confirmation -->
     <div v-if="deleting" class="node__confirm">
@@ -89,6 +103,7 @@
         v-for="session in group.sessions"
         :key="session.id"
         :session="session"
+        :parent-id="group.id"
         :style="{ '--depth': depth }"
       />
       <SessionGroupNode
@@ -107,6 +122,7 @@ import {
   PaletteIcon, ChevronDownIcon, ChevronRightIcon, FolderIcon, StarIcon,
   PlusIcon, PencilIcon, Trash2Icon, FolderPlusIcon,
 } from 'lucide-vue-next'
+import ColorPicker from './ColorPicker.vue'
 import IconPicker from './IconPicker.vue'
 import TreeIcon from './TreeIcon.vue'
 import SessionItem from './SessionItem.vue'
@@ -122,6 +138,18 @@ const sessions = useSessionsStore()
 const ui = useUiStore()
 const { t } = useI18n()
 
+const menu = ref<HTMLElement>()
+function openMenu(e: MouseEvent) {
+  const panel = menu.value
+  if (!panel) return
+  panel.showPopover()
+  panel.style.left = Math.max(0, Math.min(e.clientX, window.innerWidth - panel.offsetWidth - 6)) + 'px'
+  panel.style.top = Math.max(0, Math.min(e.clientY, window.innerHeight - panel.offsetHeight - 6)) + 'px'
+}
+function setColor(color: string) {
+  const stored = sessions.allGroups.find(g => g.id === props.group.id)
+  if (stored) stored.color = color
+}
 const picking = ref(false)
 function setIcon(icon: string) {
   const stored = sessions.allGroups.find(g => g.id === props.group.id)
@@ -204,6 +232,11 @@ function newSessionHere() {
 </script>
 
 <style scoped>
+.folder-menu { position: fixed; inset: auto; margin: 0; padding: 5px; background: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--r-md); box-shadow: 0 8px 26px #0005; }
+.folder-menu > button { display: block; width: 100%; text-align: left; padding: 7px 10px; font-size: 13px; border-radius: var(--r-xs); }
+.folder-menu > button:hover { background: var(--bg-hover); }
+.danger { color: var(--color-danger); }
+.marker { width: 4px; height: 14px; border-radius: 3px; flex: none; }
 .node { margin-bottom: 2px; }
 
 .node__header {

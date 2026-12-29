@@ -156,3 +156,24 @@ describe('moving folders', () => {
     expect(store.groups.find(g => g.id === 'homelab')?.children?.[0].id).toBe(child)
   })
 })
+
+describe('manual order and batch moves', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  it('moves a selection in tree order and keeps session ownership', () => {
+    const store = useSessionsStore()
+    store.moveSessions(['s4', 's3'], 'production', 's7', true)
+    expect(store.groups[2].sessions.slice(0, 4).map(s => s.id)).toEqual(['s7', 's3', 's4', 's8'])
+    expect(store.groups[2].sessions[1].group).toBe('production')
+    expect(store.groups[1].sessions).toHaveLength(2)
+    store.moveSessions(['s3'], 'production', 's7')
+    expect(store.groups[2].sessions[0].id).toBe('s3')
+  })
+
+  it('orders sibling folders and protects favorites', () => {
+    const store = useSessionsStore()
+    store.reorderGroup('production', 'homelab', false)
+    store.reorderGroup('homelab', 'favorites', false)
+    expect(store.groups.map(g => g.id)).toEqual(['favorites', 'production', 'homelab'])
+  })
+})

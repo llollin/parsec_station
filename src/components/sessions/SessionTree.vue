@@ -17,8 +17,19 @@
       </button>
     </div>
 
+    <div v-if="selected.size" class="batch">
+      <span>{{ t('tree.selected', { n: selected.size }) }}</span>
+      <button :title="t('sessionItem.addFavorite')" @click="batchFavorite(true)"><StarIcon :size="14" /></button>
+      <button :title="t('sessionItem.removeFavorite')" @click="batchFavorite(false)"><StarOffIcon :size="14" /></button>
+      <button :title="t('common.cancel')" @click="selected.clear()"><XIcon :size="14" /></button>
+      <select value="" :aria-label="t('tree.move')" @change="moveSelected">
+        <option disabled value="">{{ t('tree.move') }}</option>
+        <option v-for="g in sessions.allGroups" :key="g.id" :value="g.id">{{ groupDisplayName(g) }}</option>
+      </select>
+      <ColorPicker :model-value="batchMarker" @update:model-value="batchColor" />
+    </div>
     <!-- Groups -->
-    <div class="tree__body">
+    <div class="tree__body" @click="selectRow">
       <template v-if="view.flat">
         <SessionItem
           v-for="session in view.flat"
@@ -83,14 +94,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onUnmounted } from 'vue'
-import { SearchIcon, XIcon, PlusIcon, DownloadIcon, UploadIcon, FolderPlusIcon } from 'lucide-vue-next'
+import { ref, computed, provide, watch, onUnmounted } from 'vue'
+import { StarIcon, StarOffIcon, SearchIcon, XIcon, PlusIcon, DownloadIcon, UploadIcon, FolderPlusIcon } from 'lucide-vue-next'
 import SessionGroupNode from './SessionGroupNode.vue'
 import SessionItem from './SessionItem.vue'
 import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
 import { useMacrosStore } from '@/stores/macros'
-import { arrangeSessions } from '@/utils/sessionView'
+import ColorPicker from './ColorPicker.vue'
+import { groupDisplayName, arrangeSessions } from '@/utils/sessionView'
 import {
   exportSessions, decodeImportFile, parseImport,
   collectSecrets, encryptSecrets, decryptSecrets, applySecrets, WrongPasswordError,
@@ -100,6 +112,47 @@ import { confirmDialog } from '@/utils/dialogs'
 import { useI18n } from 'vue-i18n'
 
 const sessions = useSessionsStore()
+const ui = useUiStore()
+const selected = ref(new Set<string>())
+provide('sessionSelection', selected)
+let anchor = ''
+watch(() => [sessions.searchQuery, ui.sessionGroupBy], () => { selected.value.clear(); anchor = '' })
+watch(() => sessions.allSessions.map(s => s.id), ids => {
+  for (const id of selected.value) if (!ids.includes(id)) selected.value.delete(id)
+})
+
+function selectRow(e: MouseEvent) {
+  const row = (e.target as Element).closest<HTMLElement>('.session-item')
+  const id = row?.dataset.move
+  if (!id) return
+  const ids = Array.from((e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('.session-item'), el => el.dataset.move!)
+  if (e.shiftKey && anchor && ids.includes(anchor)) {
+    const start = ids.indexOf(anchor)
+    const end = ids.indexOf(id)
+    selected.value = new Set(ids.slice(Math.min(start, end), Math.max(start, end) + 1))
+    return
+  }
+  anchor = id
+  if (!e.ctrlKey && !e.metaKey) selected.value.clear()
+  else if (!selected.value.delete(id)) selected.value.add(id)
+}
+
+function moveSelected(e: Event) {
+  sessions.moveSessions([...selected.value], (e.target as HTMLSelectElement).value)
+  selected.value.clear()
+}
+
+const batchMarker = computed(() => {
+  const values = new Set(sessions.allSessions.filter(s => selected.value.has(s.id)).map(s => s.color ?? ''))
+  return values.size === 1 ? [...values][0] : 'mixed'
+})
+
+function batchColor(color: string) {
+  for (const s of sessions.allSessions) if (selected.value.has(s.id)) s.color = color
+}
+function batchFavorite(on: boolean) {
+  for (const s of sessions.allSessions) if (selected.value.has(s.id)) s.isFavorite = on
+}
 
 // Tauri reserves native drag/drop for OS file uploads.
 type Move = { id: string; folder: boolean; x: number; y: number; pointer: number }
@@ -133,21 +186,53 @@ function trackMove(e: PointerEvent) {
     if (e.clientY < box.top + 24) body.scrollTop -= 14
     if (e.clientY > box.bottom - 24) body.scrollTop += 14
   }
-  highlighted?.classList.remove('drop-target')
-  highlighted = el?.closest<HTMLElement>('[data-target]') ?? null
-  highlighted?.classList.add('drop-target')
+  clearHighlight()
+  const drop = destination(e, moving.value)
+  if (drop) {
+    highlighted = drop.row
+    drop.row.classList.add(drop.edge)
+  }
+}
+
+function clearHighlight() {
+  highlighted?.classList.remove('drop-target', 'drop-before', 'drop-after')
+  highlighted = null
+}
+
+function destination(e: PointerEvent, item: Move) {
+  const row = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-target], [data-parent]')
+  if (!row) return
+  const folder = row.hasAttribute('data-target')
+  const manual = ui.sessionSort === 'manual' && !sessions.searchQuery.trim()
+  const bounds = row.getBoundingClientRect()
+  const fraction = (e.clientY - bounds.top) / bounds.height
+  if (folder) {
+    if (item.folder && manual && row.dataset.move && (fraction < .22 || fraction > .78)) {
+      return { row, edge: fraction < .5 ? 'drop-before' : 'drop-after' }
+    }
+    return { row, edge: 'drop-target' }
+  }
+  if (item.folder || !manual) return
+  // Starred shortcuts belong to their original folders.
+  const owner = sessions.allGroups.find(g => g.id === row.dataset.parent)
+  if (!owner?.sessions.some(s => s.id === row.dataset.move)) return
+  return { row, edge: fraction < .5 ? 'drop-before' : 'drop-after' }
 }
 
 function finishMove(e: PointerEvent) {
   const item = moving.value
-  const target = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-target]')?.dataset.target
+  const drop = item && destination(e, item)
   cancelMove()
-  if (!item || target === undefined) return
-  if (item.folder) sessions.moveGroup(item.id, target || undefined)
-  else {
-    sessions.updateSession(item.id, { group: target, ...(target === 'favorites' ? { isFavorite: true } : {}) })
-    const group = sessions.allGroups.find(g => g.id === target)
-    if (group) group.expanded = true
+  if (!item || !drop) return
+  const { target, move, parent } = drop.row.dataset
+  const after = drop.edge === 'drop-after'
+  if (item.folder) {
+    if (drop.edge === 'drop-target') sessions.moveGroup(item.id, target || undefined)
+    else if (move) sessions.reorderGroup(item.id, move, after)
+  } else {
+    const ids = selected.value.has(item.id) ? [...selected.value] : [item.id]
+    sessions.moveSessions(ids, target ?? parent!, parent ? move : undefined, after)
+    selected.value.clear()
   }
 }
 
@@ -157,13 +242,11 @@ function onMoveKey(e: KeyboardEvent) {
 
 function cancelMove() {
   pending = moving.value = null
-  highlighted?.classList.remove('drop-target')
-  highlighted = null
+  clearHighlight()
   window.removeEventListener('pointerup', cancelMove)
   window.removeEventListener('keydown', onMoveKey)
 }
 onUnmounted(cancelMove)
-const ui = useUiStore()
 const macros = useMacrosStore()
 const { t } = useI18n()
 
@@ -315,6 +398,13 @@ async function exportToFile() {
 </script>
 
 <style scoped>
+.batch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; font-size: 12px; color: var(--text-secondary); }
+.batch span { flex: 1; }
+.batch button { padding: 3px; }
+.batch button:hover { color: var(--accent-blue); }
+.batch select { width: 100%; padding: 4px; background: var(--bg-elevated); color: inherit; }
+.tree :deep(.drop-before) { box-shadow: inset 0 2px var(--accent-blue); }
+.tree :deep(.drop-after) { box-shadow: inset 0 -2px var(--accent-blue); }
 .tree :deep(.drop-target) { outline: 1px solid var(--accent-blue); background: var(--bg-active); }
 .root-target { padding: 6px; margin: 4px; border: 1px dashed var(--border-default); text-align: center; color: var(--text-secondary); }
 .tree {

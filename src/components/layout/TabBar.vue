@@ -28,7 +28,7 @@
       <button
         class="tabbar__new-btn"
         :title="t('titleBar.quickConnect')"
-        @click="picker?.open()"
+        @click="ui.showQuickConnect = true"
       >
         <PlusIcon :size="14" />
       </button>
@@ -63,7 +63,7 @@
     </div>
 
   </div>
-  <QuickConnect ref="picker" />
+  <QuickConnect v-if="ui.showQuickConnect" />
 </template>
 
 <script setup lang="ts">
@@ -79,7 +79,6 @@ import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
 import { useI18n } from 'vue-i18n'
 
-const picker = ref<InstanceType<typeof QuickConnect>>()
 const tabs = useTabsStore()
 const ui = useUiStore()
 const { t } = useI18n()

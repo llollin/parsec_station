@@ -2,6 +2,9 @@
   <div
     class="session-item"
     :data-move="session.id"
+    :data-parent="parentId"
+    :aria-selected="selected.has(session.id)"
+    :style="{ borderLeft: session.color ? '3px solid ' + session.color : undefined }"
     :class="[`session-item--${session.status}`]"
     @dblclick="tabs.open(session)"
     @contextmenu.prevent="openMenu"
@@ -82,6 +85,7 @@
         {{ t('common.edit') }}
       </button>
 
+      <ColorPicker :model-value="session.color" @update:model-value="color => sessionsStore.updateSession(session.id, { color })" />
       <button class="ctx-item" @click="onDuplicate">
         <CopyIcon :size="13" class="ctx-item__icon" />
         {{ t('sessionItem.duplicate') }}
@@ -119,10 +123,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { inject, ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import {
   KeyRoundIcon, LockIcon, PlayIcon, StarIcon, MoreHorizontalIcon, PencilIcon, Trash2Icon, CopyIcon, FolderOpenIcon, SquareTerminalIcon,
 } from 'lucide-vue-next'
+import ColorPicker from './ColorPicker.vue'
 import TreeIcon from './TreeIcon.vue'
 import type { Session, SessionType } from '@/types'
 import { SESSION_LABELS } from '@/types'
@@ -131,7 +136,8 @@ import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
 import { useI18n } from 'vue-i18n'
 
-const props = defineProps<{ session: Session }>()
+const props = defineProps<{ session: Session; parentId?: string }>()
+const selected = inject('sessionSelection', ref(new Set<string>()))
 
 const tabs = useTabsStore()
 const sessionsStore = useSessionsStore()
@@ -151,7 +157,7 @@ const menuEl = ref<HTMLElement | null>(null)
 const menuPos = ref({ x: 0, y: 0 })
 
 const MENU_W = 200
-const MENU_H = 220
+const MENU_H = 282
 
 /** SSH sessions also open as a file manager and SFTP ones as a terminal */
 const altMode = computed(() => alternateMode(props.session.type))
@@ -232,6 +238,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
   transition: background var(--ease-fast);
   position: relative;
 }
+.session-item[aria-selected=true] { background: var(--bg-active); outline: 1px solid var(--accent-blue-dim); }
 .session-item:hover { background: var(--bg-hover); }
 .session-item:hover .session-item__actions, .session-item__actions:focus-within { opacity: 1; pointer-events: auto; }
 .session-item:hover .session-item__type { opacity: 0; }

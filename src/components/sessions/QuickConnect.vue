@@ -1,5 +1,5 @@
 <template>
-  <dialog ref="dialog" :aria-label="t('titleBar.quickConnect')" @click.self="dialog?.close()">
+  <dialog ref="dialog" @close="ui.showQuickConnect = false" :aria-label="t('titleBar.quickConnect')" @click.self="dialog?.close()">
     <div class="picker" @keydown.stop>
       <header>
         {{ t('titleBar.quickConnect') }}
@@ -21,7 +21,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { Plus, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '@/stores/ui'
@@ -47,7 +47,7 @@ function connect(session?: Session) {
   tabs.open(session)
 }
 
-defineExpose({ open() { query.value = ''; dialog.value?.showModal() } })
+onMounted(() => dialog.value?.showModal())
 </script>
 
 <style scoped>

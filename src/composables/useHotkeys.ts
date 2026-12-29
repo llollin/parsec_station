@@ -11,6 +11,7 @@ import type { MessageSchema } from '@/i18n/en'
  * variants work — like in Windows Terminal. Elsewhere both forms do.
  */
 export const HOTKEYS: { keys: string[]; labelKey: `hotkeys.${keyof MessageSchema['hotkeys']}` }[] = [
+  { keys: ['Ctrl', 'P'], labelKey: 'hotkeys.search' },
   { keys: ['Ctrl', 'Shift', 'T'],   labelKey: 'hotkeys.newSession'    },
   { keys: ['Ctrl', 'Shift', 'W'],   labelKey: 'hotkeys.closeTab'      },
   { keys: ['Ctrl', 'Tab'],          labelKey: 'hotkeys.nextTab'       },
@@ -48,6 +49,13 @@ export function useHotkeys() {
   const ui   = useUiStore()
 
   function onKeyDown(e: KeyboardEvent) {
+    if (ui.showQuickConnect) return
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyP' && !document.querySelector('[role="dialog"]')) {
+      e.preventDefault()
+      e.stopPropagation()
+      ui.showQuickConnect = true
+      return
+    }
     // F1 — help from anywhere, as in most desktop programs
     if (e.key === 'F1' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
       e.preventDefault()

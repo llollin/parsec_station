@@ -194,6 +194,7 @@ function normalizeGroup(raw: any, skipped: string[], ids: IdMap): SessionGroup {
   return {
     id: raw?.id === 'favorites' ? 'favorites' : newId('g'),
     name: String(raw?.name || t('io.importedFolder')),
+    ...(typeof raw?.color === 'string' ? { color: raw.color } : {}),
     ...(typeof raw?.icon === 'string' ? { icon: raw.icon } : {}),
     expanded: raw?.expanded !== false,
     sessions,

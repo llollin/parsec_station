@@ -54,6 +54,7 @@ export interface FtpOptions {
 
 export interface Session {
   icon?: string
+  color?: string
   id: string
   name: string
   type: SessionType
@@ -83,6 +84,7 @@ export interface Session {
 
 export interface SessionGroup {
   icon?: string
+  color?: string
   id: string
   name: string
   expanded: boolean

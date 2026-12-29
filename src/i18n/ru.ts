@@ -115,6 +115,7 @@ const ru: MessageSchema = {
   },
 
   hotkeys: {
+    search: 'Быстрый поиск сессий',
     newSession: 'Новая сессия',
     closeTab: 'Закрыть активную вкладку',
     nextTab: 'Следующая вкладка',
@@ -289,6 +290,17 @@ const ru: MessageSchema = {
   },
 
   tree: {
+    color: 'Цвет метки',
+    move: 'Переместить в…',
+    selected: 'Выбрано {n}',
+    none: 'Без цвета',
+    red: 'Красный',
+    orange: 'Оранжевый',
+    green: 'Зелёный',
+    blue: 'Голубой',
+    purple: 'Фиолетовый',
+    pink: 'Розовый',
+
     search: 'Поиск сессий...',
     noMatch: 'Нет сессий по запросу{br}{query}',
     empty: 'Сессий пока нет',

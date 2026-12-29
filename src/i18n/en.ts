@@ -119,6 +119,7 @@ const en = {
   },
 
   hotkeys: {
+    search: 'Quick session search',
     newSession: 'New session',
     closeTab: 'Close active tab',
     nextTab: 'Next tab',
@@ -293,6 +294,17 @@ const en = {
   },
 
   tree: {
+    color: 'Label color',
+    move: 'Move to…',
+    selected: 'Selected {n}',
+    none: 'No color',
+    red: 'Red',
+    orange: 'Orange',
+    green: 'Green',
+    blue: 'Blue',
+    purple: 'Purple',
+    pink: 'Pink',
+
     search: 'Search sessions...',
     noMatch: 'No sessions match{br}{query}',
     empty: 'No sessions yet',
