@@ -1,4 +1,22 @@
 {
+  "0.2.0": {
+    "ru": [
+      { "title": "Быстрое подключение", "desc": "Нажмите «+» или Ctrl+P, чтобы найти сохранённую сессию или создать новую." },
+      { "title": "Папки и сессии", "desc": "Перетаскивайте папки и сессии, выделяйте несколько записей с Ctrl или Shift, выбирайте значки и цветовые метки." },
+      { "title": "Файловый менеджер", "desc": "Переходите по частям пути, возвращайтесь по истории и сохраняйте удалённые папки в закладках." },
+      { "title": "Передачи и синхронизация", "desc": "Добавляйте задания в очередь и сравнивайте папки перед копированием. Замену файлов нужно подтвердить отдельно." },
+      { "title": "Макросы", "desc": "Группируйте команды по папкам, задавайте параметры и сочетания клавиш. Скрипт .sh можно импортировать или связать с файлом." },
+      { "title": "Настройки и вход", "desc": "Настройки разделены на шесть вкладок. В файловой панели SSH можно сохранить пароль после успешного входа." }
+    ],
+    "en": [
+      { "title": "Quick Connect", "desc": "Press + or Ctrl+P to find a saved session or create a new one." },
+      { "title": "Folders and sessions", "desc": "Drag folders and sessions, select several entries with Ctrl or Shift, and choose icons and color labels." },
+      { "title": "File manager", "desc": "Navigate using breadcrumbs and history, and bookmark remote folders." },
+      { "title": "Transfers and sync", "desc": "Queue transfers and compare folders before copying. Replacing files requires a separate confirmation." },
+      { "title": "Macros", "desc": "Organize commands into folders, add parameters and assign shortcuts. Import a .sh script or link to a local file." },
+      { "title": "Settings and sign-in", "desc": "Settings now have six tabs. The SSH file sidebar can save your password after a successful sign-in." }
+    ]
+  },
   "0.1.0": {
     "ru": [
       { "title": "Цветовые схемы", "desc": "Светлая схема, One Dark, Dracula, Nord, Solarized, Catppuccin и другие; режим «Как в системе»." },
