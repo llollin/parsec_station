@@ -58,6 +58,7 @@
 
     <!-- Right side -->
     <div class="statusbar__right">
+      <TransferQueue />
       <div v-if="activeTab" class="statusbar__item">
         <span class="statusbar__type-pill" :class="`pill--${activeTab.type}`">
           {{ SESSION_LABELS[activeTab.type] }}
@@ -76,6 +77,7 @@
 </template>
 
 <script setup lang="ts">
+import TransferQueue from '@/components/sftp/TransferQueue.vue'
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import {

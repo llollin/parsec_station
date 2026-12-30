@@ -49,9 +49,10 @@ export function baseName(path: string): string {
  * remote folder. Folders are created before their contents; a folder that
  * already exists is fine.
  */
-export async function planUpload(fs: RemoteFs, localPaths: string[], remoteDir: string): Promise<TransferStep[]> {
+export async function planUpload(fs: RemoteFs, localPaths: string[], remoteDir: string, cancelled = () => false): Promise<TransferStep[]> {
   const steps: TransferStep[] = []
   for (const path of localPaths) {
+    if (cancelled()) return []
     for (const w of await invoke<WalkEntry[]>('local_walk', { path })) {
       const target = joinRemote(remoteDir, w.rel)
       steps.push(w.isDir
@@ -65,9 +66,10 @@ export async function planUpload(fs: RemoteFs, localPaths: string[], remoteDir: 
 const MAX_DEPTH = 64
 
 /** Steps that copy remote files and folders (recursively) into a local folder. */
-export async function planDownload(fs: RemoteFs, entries: FileEntry[], localDir: string): Promise<TransferStep[]> {
+export async function planDownload(fs: RemoteFs, entries: FileEntry[], localDir: string, cancelled = () => false): Promise<TransferStep[]> {
   const steps: TransferStep[] = []
   async function add(entry: FileEntry, dir: string, depth: number) {
+    if (cancelled()) throw new Error('Cancelled')
     const target = joinPath(dir, entry.name)
     if (!entry.isDir) {
       steps.push({ name: entry.name, size: entry.size, isDir: false, run: () => fs.download(entry.path, target) })

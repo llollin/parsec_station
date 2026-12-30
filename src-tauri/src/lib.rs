@@ -36,7 +36,30 @@ pub struct SshState(pub Arc<Mutex<HashMap<String, SshConn>>>);
 pub struct KbdState(pub Arc<Mutex<HashMap<String, oneshot::Sender<Vec<String>>>>>);
 pub struct RdpState(pub Arc<Mutex<HashMap<String, RdpProc>>>);
 pub struct SftpState(pub Arc<Mutex<HashMap<String, SftpConn>>>);
-pub struct FtpState(pub Arc<Mutex<HashMap<String, FtpConn>>>);
+#[derive(Default)]
+pub struct FtpState(
+    Mutex<HashMap<String, FtpConn>>,
+    Mutex<HashMap<String, std::sync::Weak<Mutex<()>>>>,
+);
+
+impl FtpState {
+    // Each blocking command temporarily takes its stream out of the map.
+    // Wait for that stream without blocking commands for other connections.
+    async fn acquire(&self, id: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = {
+            let mut locks = self.1.lock().await;
+            locks.retain(|_, entry| entry.strong_count() > 0);
+            let entry = locks.entry(id.to_owned()).or_default();
+            entry.upgrade().unwrap_or_else(|| {
+                let lock = Arc::new(Mutex::new(()));
+                *entry = Arc::downgrade(&lock);
+                lock
+            })
+        };
+        lock.lock_owned().await
+    }
+}
+
 pub struct HostKeyState(pub Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>);
 
 struct SshConn {
@@ -1666,6 +1689,7 @@ async fn ftp_connect(
     config: FtpConfig,
     ftp_state: State<'_, FtpState>,
 ) -> Result<String, String> {
+    let _guard = ftp_state.acquire(&tab_id).await;
     // Disconnect previous connection for this tab if any
     if let Some(old) = ftp_state.0.lock().await.remove(&tab_id) {
         tokio::task::spawn_blocking(move || {
@@ -1714,6 +1738,7 @@ async fn ftp_connect(
 
 #[tauri::command]
 async fn ftp_disconnect(tab_id: String, ftp_state: State<'_, FtpState>) -> Result<(), String> {
+    let _guard = ftp_state.acquire(&tab_id).await;
     if let Some(conn) = ftp_state.0.lock().await.remove(&tab_id) {
         tokio::task::spawn_blocking(move || {
             let FtpConn { mut inner } = conn;
@@ -1728,6 +1753,7 @@ async fn ftp_home_dir(
     tab_id: String,
     ftp_state: State<'_, FtpState>,
 ) -> Result<String, String> {
+    let _guard = ftp_state.acquire(&tab_id).await;
     let conn = take_ftp(&ftp_state, &tab_id).await?;
 
     let (result, conn) = tokio::task::spawn_blocking(move || {
@@ -1749,6 +1775,7 @@ async fn ftp_list_dir(
     path: String,
     ftp_state: State<'_, FtpState>,
 ) -> Result<Vec<FileEntry>, String> {
+    let _guard = ftp_state.acquire(&tab_id).await;
     let conn = take_ftp(&ftp_state, &tab_id).await?;
 
     let (result, conn) = tokio::task::spawn_blocking(move || {
@@ -1797,6 +1824,7 @@ async fn ftp_download(
     ftp_state: State<'_, FtpState>,
     cancel: State<'_, TransferCancel>,
 ) -> Result<(), String> {
+    let _guard = ftp_state.acquire(&tab_id).await;
     let conn = take_ftp(&ftp_state, &tab_id).await?;
     cancel.reset(&tab_id);
     let cancel = cancel.inner().clone();
@@ -1860,6 +1888,7 @@ async fn ftp_upload(
     ftp_state: State<'_, FtpState>,
     cancel: State<'_, TransferCancel>,
 ) -> Result<(), String> {
+    let _guard = ftp_state.acquire(&tab_id).await;
     let conn = take_ftp(&ftp_state, &tab_id).await?;
     cancel.reset(&tab_id);
     let cancel = cancel.inner().clone();
@@ -1968,6 +1997,7 @@ async fn ftp_delete(
     if is_dir {
         refuse_root_delete(&path)?;
     }
+    let _guard = ftp_state.acquire(&tab_id).await;
     let conn = take_ftp(&ftp_state, &tab_id).await?;
 
     let (result, conn) = tokio::task::spawn_blocking(move || {
@@ -1993,6 +2023,7 @@ async fn ftp_rename(
     to_path: String,
     ftp_state: State<'_, FtpState>,
 ) -> Result<(), String> {
+    let _guard = ftp_state.acquire(&tab_id).await;
     let conn = take_ftp(&ftp_state, &tab_id).await?;
 
     let (result, conn) = tokio::task::spawn_blocking(move || {
@@ -2013,6 +2044,7 @@ async fn ftp_mkdir(
     path: String,
     ftp_state: State<'_, FtpState>,
 ) -> Result<(), String> {
+    let _guard = ftp_state.acquire(&tab_id).await;
     let conn = take_ftp(&ftp_state, &tab_id).await?;
 
     let (result, conn) = tokio::task::spawn_blocking(move || {
@@ -2152,7 +2184,7 @@ pub fn run() {
         .manage(KbdState(Arc::new(Mutex::new(HashMap::new()))))
         .manage(RdpState(Arc::new(Mutex::new(HashMap::new()))))
         .manage(SftpState(Arc::new(Mutex::new(HashMap::new()))))
-        .manage(FtpState(Arc::new(Mutex::new(HashMap::new()))))
+        .manage(FtpState::default())
         .manage(HostKeyState(Arc::new(Mutex::new(HashMap::new()))))
         .manage(SecretCache::default())
         .manage(TermState::default())
@@ -2241,7 +2273,18 @@ pub fn run() {
 
 #[cfg(test)]
 mod ftp_tests {
-    use super::{parse_ftp_entry, sort_ftp_entries};
+    use super::{parse_ftp_entry, sort_ftp_entries, FtpState};
+
+    #[tokio::test]
+    async fn ftp_operations_are_serial_per_connection() {
+        let state = FtpState::default();
+        let first = state.acquire("a").await;
+        let _other = state.acquire("b").await;
+        let mut next = Box::pin(state.acquire("a"));
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(10), &mut next).await.is_err());
+        drop(first);
+        let _next = next.await;
+    }
 
     #[test]
     fn empty_listing_is_not_a_crash() {

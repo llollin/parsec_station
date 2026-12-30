@@ -64,6 +64,7 @@
         <div class="ftp-panel-right">
           <FilePanel
             ref="remotePanelRef"
+            :scope="bookmarkKey(tab)"
             :label="t('transfer.remoteFtp')"
             :path="remotePath"
             :entries="remoteEntries"
@@ -116,32 +117,24 @@
       <button class="ftp-action-btn ftp-action-btn--primary" @click="downloadSelected" :disabled="busy" :title="t('transfer.downloadSelected')">
         <DownloadIcon :size="13" /> {{ t('transfer.downloadBtn') }}
       </button>
+      <button class="ftp-action-btn" :disabled="busy || localLoading || remoteLoading || !localPath || !remotePath || !!localError || !!remoteError || hasJobs(fs.tabId)"
+        :title="t('manager.sync')" @click="syncing = true">
+        <FolderSyncIcon :size="14" /> {{ t('manager.sync') }}
+      </button>
       <div class="ftp-actions__sep" />
-      <button class="ftp-action-btn" @click="deleteSelected" :disabled="busy" :title="t('transfer.deleteKey')">
+      <button class="ftp-action-btn" @click="deleteSelected" :disabled="busy || hasJobs(fs.tabId)" :title="t('transfer.deleteKey')">
         <Trash2Icon :size="13" /> {{ t('common.delete') }}
       </button>
-      <button class="ftp-action-btn" @click="renameSelected" :disabled="busy" :title="t('transfer.renameKey')">
+      <button class="ftp-action-btn" @click="renameSelected" :disabled="busy || hasJobs(fs.tabId)" :title="t('transfer.renameKey')">
         <PencilIcon :size="13" /> {{ t('common.rename') }}
       </button>
-      <button class="ftp-action-btn" @click="mkdirActive" :disabled="busy" :title="t('transfer.newFolderKey')">
+      <button class="ftp-action-btn" @click="mkdirActive" :disabled="busy || hasJobs(fs.tabId)" :title="t('transfer.newFolderKey')">
         <FolderPlusIcon :size="13" /> {{ t('transfer.newFolderBtn') }}
       </button>
     </div>
 
-    <!-- Transfer progress -->
-    <div class="ftp-progress" v-if="transfer">
-      <span class="ftp-progress__name">
-        {{ transfer.direction === 'upload' ? '↑' : '↓' }} {{ transfer.name }}
-      </span>
-      <div class="ftp-progress__bar">
-        <div class="ftp-progress__fill" :style="{ width: transferPct + '%' }" />
-      </div>
-      <span class="ftp-progress__pct">{{ transferPct }}%</span>
-      <span v-if="transfer.count > 1" class="ftp-progress__count">{{ transfer.index }}/{{ transfer.count }}</span>
-      <button class="xfer-cancel" :disabled="cancelRequested" :title="t('transfer.cancelTransfer')" @click="cancelTransfer">
-        {{ cancelRequested ? t('common.cancelling') : t('common.cancel') }}
-      </button>
-    </div>
+    <FolderSync v-if="syncing" :fs="fs" :local="localPath" :remote="remotePath" @close="syncing = false" />
+    <TransferQueue :connection="tab.id" />
 
     <!-- Rename dialog -->
     <div class="ftp-overlay ftp-rename-overlay" v-if="renameTarget" @keydown.stop v-on="renameBackdrop">
@@ -183,7 +176,6 @@ import { useBackdropClose } from '@/composables/useBackdropClose'
 import { joinPath } from '@/utils/path'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import {
   UnplugIcon, RefreshCwIcon, AlertCircleIcon,
   UploadIcon, DownloadIcon, Trash2Icon, PencilIcon, FolderPlusIcon,
@@ -192,9 +184,14 @@ import FilePanel from '@/components/sftp/FilePanel.vue'
 import type { FileEntry } from '@/components/sftp/FilePanel.vue'
 import InputDialog from '@/components/common/InputDialog.vue'
 import type { MenuItem } from '@/components/common/ContextMenu.vue'
-import { remoteFs, planUpload, planDownload, type TransferStep } from '@/utils/remoteFs'
+import { bookmarkKey } from '@/utils/fileNavigation'
+import FolderSync from '@/components/sftp/FolderSync.vue'
+import { FolderSyncIcon } from 'lucide-vue-next'
+import TransferQueue from '@/components/sftp/TransferQueue.vue'
+import { panelTransfers } from '@/composables/panelTransfers'
+import { hasJobs } from '@/composables/transfers'
+import { remoteFs } from '@/utils/remoteFs'
 import { openRemoteFile, openLocalFile, forgetRemoteFiles } from '@/composables/remoteEdit'
-import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import {
   FolderOpenIcon, FilePenIcon, ExternalLinkIcon, CopyIcon, FolderUpIcon,
 } from 'lucide-vue-next'
@@ -248,53 +245,15 @@ const remoteError   = ref('')
 // ── Transfer state ───────────────────────────────────────────────────────────
 
 const busy = ref(false)
-interface TransferState {
-  name: string
-  transferred: number
-  total: number
-  direction: 'upload' | 'download'
-  /** Position in the queue of selected files */
-  index: number
-  count: number
-}
-const transfer = ref<TransferState | null>(null)
-const cancelRequested = ref(false)
-
-async function cancelTransfer() {
-  cancelRequested.value = true
-  await invoke('transfer_cancel', { tabId: props.tab.id }).catch(() => {})
-}
-
-/**
- * Runs the steps one by one (folders are created, files copied). Stops at the
- * first failure or when the user cancels; the partial file of the interrupted
- * transfer is removed by the backend.
- */
-async function runQueue(direction: 'upload' | 'download', steps: TransferStep[]): Promise<'done' | 'cancelled'> {
-  cancelRequested.value = false
-  const count = steps.filter(s => !s.isDir).length
-  let index = 0
-  for (const step of steps) {
-    if (cancelRequested.value) return 'cancelled'
-    if (!step.isDir) {
-      index++
-      transfer.value = { name: step.name, transferred: 0, total: step.size, direction, index, count }
-    }
-    try {
-      await step.run()
-    } catch (e) {
-      if (String(e) === 'Cancelled') return 'cancelled'
-      throw e
-    }
-  }
-  return 'done'
-}
-const transferPct = computed(() => {
-  if (!transfer.value || !transfer.value.total) return 0
-  return Math.round((transfer.value.transferred / transfer.value.total) * 100)
-})
-
-let unlistenProgress: UnlistenFn | null = null
+const syncing = ref(false)
+const { uploadPaths, uploadSelected, pickAndUpload, downloadSelected } = panelTransfers(
+  fs, localPanelRef, remotePanelRef, localPath, remotePath,
+  computed(() => busy.value || localLoading.value || remoteLoading.value || !!localError.value || !!remoteError.value),
+  () => {
+    if (!localLoading.value) void refreshLocal()
+    if (!remoteLoading.value) void refreshRemote()
+  },
+)
 
 // ── Rename state ────────────────────────────────────────────────────────────
 
@@ -340,11 +299,6 @@ async function connect() {
   tabs.setStatus(props.tab.id, 'connecting')
   errorMsg.value = ''
 
-  unlistenProgress = await listen<{ name: string; transferred: number; total: number; direction: 'upload' | 'download' }>(
-    `ftp_progress_${props.tab.id}`,
-    (e) => { if (transfer.value) transfer.value = { ...transfer.value, ...e.payload } },
-  )
-
   try {
     await invoke('ftp_connect', {
       tabId: props.tab.id,
@@ -385,7 +339,6 @@ async function connect() {
       await refreshLocal()
     }
   } catch (err) {
-    cleanupListeners()
     tabs.setStatus(props.tab.id, 'error')
     sessions.setSessionStatus(props.tab.sessionId, 'error')
     errorMsg.value = backendError(err) || t('terminal.connectionFailed')
@@ -393,33 +346,26 @@ async function connect() {
 }
 
 async function reconnect() {
-  cleanupListeners()
   await connect()
 }
 
-async function disconnect() {
-  cleanupListeners()
-  if (hasTauri) {
-    await invoke('ftp_disconnect', { tabId: props.tab.id }).catch(() => {})
-  }
-  sessions.setSessionStatus(props.tab.sessionId, 'idle')
+function disconnect() {
   tabs.close(props.tab.id)
 }
 
-function cleanupListeners() {
-  unlistenProgress?.(); unlistenProgress = null
-}
 
 // ── Directory navigation ─────────────────────────────────────────────────────
 
 // The panel only moves to a folder that could actually be read; otherwise the
 // old folder stays current (transfers must never target a bad path)
 async function navigateLocal(path: string) {
+  if (localLoading.value) return
   const previous = localPath.value
   localPath.value = path
   const error = await refreshLocal()
   if (error) {
     localPath.value = previous
+    await refreshLocal()
     notify(t('transfer.cantOpen', { path, error }))
   } else {
     rememberSessionFolder(props.tab.id, 'local', path)
@@ -427,11 +373,13 @@ async function navigateLocal(path: string) {
 }
 
 async function navigateRemote(path: string) {
+  if (remoteLoading.value) return
   const previous = remotePath.value
   remotePath.value = path
   const error = await refreshRemote()
   if (error) {
     remotePath.value = previous
+    await refreshRemote()
     notify(t('transfer.cantOpen', { path, error }))
   } else {
     rememberSessionFolder(props.tab.id, 'remote', path)
@@ -482,53 +430,6 @@ async function refreshRemote(): Promise<string | null> {
 }
 
 // ── File operations ──────────────────────────────────────────────────────────
-
-async function uploadSelected() {
-  const paths = localPanelRef.value?.getSelected().map(e => e.path) ?? []
-  if (await uploadPaths(paths, null)) localPanelRef.value?.clearSelection()
-}
-
-/** Uploads local files and folders into `dir` (default: the remote panel's folder). */
-async function uploadPaths(paths: string[], dir: string | null): Promise<boolean> {
-  if (busy.value || !paths.length || !hasTauri) return false
-  busy.value = true
-  try {
-    const steps = await planUpload(fs, paths, dir ?? remotePath.value)
-    return (await runQueue('upload', steps)) === 'done'
-  } catch (e) {
-    notify(t('transfer.uploadFailed', { error: backendError(e) }))
-    return false
-  } finally {
-    busy.value = false
-    transfer.value = null
-    cancelRequested.value = false
-    // Show what did arrive, also after a failure or cancel
-    await refreshRemote()
-  }
-}
-
-async function pickAndUpload(folders: boolean) {
-  const picked = await openDialog({ multiple: true, directory: folders })
-  if (picked) await uploadPaths(Array.isArray(picked) ? picked : [picked], null)
-}
-
-async function downloadSelected() {
-  if (busy.value || !hasTauri) return
-  const entries = remotePanelRef.value?.getSelected() ?? []
-  if (!entries.length) return
-  busy.value = true
-  try {
-    const steps = await planDownload(fs, entries, localPath.value)
-    if ((await runQueue('download', steps)) === 'done') remotePanelRef.value?.clearSelection()
-  } catch (e) {
-    notify(t('transfer.downloadFailed', { error: backendError(e) }))
-  } finally {
-    busy.value = false
-    transfer.value = null
-    cancelRequested.value = false
-    await refreshLocal()
-  }
-}
 
 // ── Context menus ────────────────────────────────────────────────────────────
 
@@ -598,7 +499,7 @@ function localMenu(entry: FileEntry | null, sel: FileEntry[]): MenuItem[] {
 }
 
 async function deleteSelected() {
-  if (busy.value) return
+  if (busy.value || hasJobs(fs.tabId)) return
   const panel    = activePanel.value
   const panelRef = panel === 'local' ? localPanelRef.value : remotePanelRef.value
   const selected = panelRef?.getSelected() ?? []
@@ -635,7 +536,7 @@ async function deleteSelected() {
 }
 
 function renameSelected() {
-  if (busy.value) return
+  if (busy.value || hasJobs(fs.tabId)) return
   const panel    = activePanel.value
   const panelRef = panel === 'local' ? localPanelRef.value : remotePanelRef.value
   const selected = panelRef?.getSelected() ?? []
@@ -724,7 +625,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  cleanupListeners()
   forgetRemoteFiles(props.tab.id)
   forgetSessionFolders(props.tab.id)
   if (hasTauri) invoke('ftp_disconnect', { tabId: props.tab.id }).catch(() => {})
@@ -973,6 +873,9 @@ watch(() => props.tab.isActive, (active) => {
 
 /* Action bar */
 .ftp-actions {
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: thin;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1007,68 +910,4 @@ watch(() => props.tab.isActive, (active) => {
 .ftp-action-btn--primary { color: var(--type-ftp-text); }
 .ftp-action-btn--primary:hover:not(:disabled) { background: var(--type-ftp-bg); }
 
-/* Transfer progress */
-.ftp-progress__count {
-  font-size: 11px;
-  font-family: var(--font-mono);
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-.xfer-cancel {
-  height: 20px;
-  padding: 0 8px;
-  border-radius: var(--r-xs);
-  font-size: 11px;
-  color: var(--text-secondary);
-  border: 1px solid var(--border-default);
-  flex-shrink: 0;
-}
-.xfer-cancel:hover:not(:disabled) { color: var(--color-danger); border-color: var(--color-danger); }
-.xfer-cancel:disabled { opacity: .6; cursor: progress; }
-
-.ftp-progress {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 28px;
-  padding: 0 12px;
-  background: var(--bg-elevated);
-  border-top: 1px solid var(--border-subtle);
-  flex-shrink: 0;
-}
-
-.ftp-progress__name {
-  font-size: 11px;
-  font-family: var(--font-mono);
-  color: var(--text-secondary);
-  flex-shrink: 0;
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ftp-progress__bar {
-  flex: 1;
-  height: 4px;
-  background: var(--border-default);
-  border-radius: 2px;
-  overflow: hidden;
-}
-
-.ftp-progress__fill {
-  height: 100%;
-  background: var(--type-ftp-text);
-  transition: width 200ms ease;
-  border-radius: 2px;
-}
-
-.ftp-progress__pct {
-  font-size: 11px;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  width: 32px;
-  text-align: right;
-  flex-shrink: 0;
-}
 </style>

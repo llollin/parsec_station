@@ -35,7 +35,7 @@
 
       <!-- File panel -->
       <template v-else>
-        <FilePanel show-parent
+        <FilePanel show-parent :key="source.sessionId" :scope="bookmarkKey(source.tab)"
           ref="panelRef"
           :label="source.proto === 'ftp' ? t('transfer.remoteFtp') : t('transfer.remote')"
           :path="path"
@@ -62,27 +62,15 @@
             <UploadIcon :size="13" />
           </button>
           <div class="rbrowser__sep" />
-          <button class="rbrowser__abtn" :title="t('common.rename')" :disabled="busy" @click="renameSelected">
+          <button class="rbrowser__abtn" :title="t('common.rename')" :disabled="locked" @click="renameSelected">
             <PencilIcon :size="13" />
           </button>
-          <button class="rbrowser__abtn rbrowser__abtn--danger" :title="t('common.delete')" :disabled="busy" @click="deleteSelected">
+          <button class="rbrowser__abtn rbrowser__abtn--danger" :title="t('common.delete')" :disabled="locked" @click="deleteSelected">
             <Trash2Icon :size="13" />
           </button>
         </div>
 
-        <!-- Transfer progress -->
-        <div v-if="transfer" class="rbrowser__progress">
-          <span class="rbrowser__progress-name">
-            {{ transfer.direction === 'upload' ? '↑' : '↓' }} {{ transfer.name }}
-          </span>
-          <div class="rbrowser__progress-bar">
-            <div class="rbrowser__progress-fill" :style="{ width: transferPct + '%' }" />
-          </div>
-          <span v-if="transfer.count > 1" class="rbrowser__progress-count">{{ transfer.index }}/{{ transfer.count }}</span>
-          <button class="rbrowser__progress-cancel" :title="t('transfer.cancelTransfer')" @click="cancelTransfer">
-            <XIcon :size="11" />
-          </button>
-        </div>
+        <TransferQueue :connection="source.sessionId" />
       </template>
     </template>
 
@@ -146,8 +134,10 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
 import {
   FolderOpenIcon, AlertCircleIcon, DownloadIcon, UploadIcon, PencilIcon, Trash2Icon,
-  FolderSyncIcon, XIcon, FilePenIcon, ExternalLinkIcon, CopyIcon, FolderUpIcon, FolderPlusIcon, RefreshCwIcon, ShieldIcon,
+  FolderSyncIcon, FilePenIcon, ExternalLinkIcon, CopyIcon, FolderUpIcon, FolderPlusIcon, RefreshCwIcon, ShieldIcon,
 } from 'lucide-vue-next'
+import TransferQueue from './TransferQueue.vue'
+import { enqueue, hasJobs } from '@/composables/transfers'
 import FilePanel from './FilePanel.vue'
 import type { FileEntry } from './FilePanel.vue'
 import InputDialog from '@/components/common/InputDialog.vue'
@@ -156,7 +146,8 @@ import type { MenuItem } from '@/components/common/ContextMenu.vue'
 import { useTabsStore } from '@/stores/tabs'
 import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
-import { remoteFs, planUpload, planDownload, joinRemote, remoteParent, type TransferStep } from '@/utils/remoteFs'
+import { bookmarkKey } from '@/utils/fileNavigation'
+import { remoteFs, planUpload, planDownload, joinRemote, remoteParent, baseName } from '@/utils/remoteFs'
 import { loadSessionFolders, rememberSessionFolder } from '@/utils/sessionFolders'
 import { isDeadSession } from '@/utils/deadSession'
 import { openRemoteFile, forgetRemoteFiles } from '@/composables/remoteEdit'
@@ -173,11 +164,12 @@ interface Source { tab: Tab; proto: Proto; sessionId: string; isSidebar: boolean
 
 // Active connection the sidebar can browse. SSH → dedicated sidebar SFTP session.
 const source = computed<Source | null>(() => {
+  if (ui.activePanel !== 'sftp') return null
   const tb = tabs.activeTab
-  if (!tb) return null
+  if (!tb || tb.status !== 'connected') return null
   if (tb.type === 'sftp') return { tab: tb, proto: 'sftp', sessionId: tb.id, isSidebar: false }
   if (tb.type === 'ftp')  return { tab: tb, proto: 'ftp',  sessionId: tb.id, isSidebar: false }
-  if (tb.type === 'ssh' && tb.status === 'connected')
+  if (tb.type === 'ssh')
     return { tab: tb, proto: 'sftp', sessionId: `sb_${tb.id}`, isSidebar: true }
   return null
 })
@@ -188,6 +180,9 @@ const entries  = ref<FileEntry[]>([])
 const loading  = ref(false)
 const listError = ref('')
 const busy     = ref(false)
+const locked = computed(() => busy.value || !!source.value && hasJobs(source.value.sessionId))
+let disposed = false
+let listing = 0
 
 // sidebar SSH-sftp session lifecycle
 const connState = ref<'idle' | 'connecting' | 'connected' | 'error'>('connected')
@@ -195,11 +190,9 @@ const connError = ref('')
 const sbConnected = new Set<string>()   // tab ids whose sb_ session is live
 
 // transfer + auth
-const transfer = ref<{ name: string; transferred: number; total: number; direction: 'upload' | 'download'; index: number; count: number } | null>(null)
-let cancelRequested = false
-const transferPct = computed(() =>
-  !transfer.value || !transfer.value.total ? 0
-    : Math.round((transfer.value.transferred / transfer.value.total) * 100))
+watch(() => source.value && hasJobs(source.value.sessionId), (active, wasActive) => {
+  if (wasActive && active === false && !loading.value) void list()
+})
 
 const sessions = useSessionsStore()
 const savePassword = ref(false)
@@ -208,7 +201,6 @@ const kbdPrompt = ref<{
   remember: (answer: string) => void
 } | null>(null)
 let unlistenKbd: UnlistenFn | null = null
-let unlistenProgress: UnlistenFn | null = null
 
 // dialogs
 const mkdirOpen    = ref(false)
@@ -223,7 +215,10 @@ function fsOf(s: Source) {
 async function ensureSidebarSession(s: Source, force = false): Promise<boolean> {
   if (!s.isSidebar || !hasTauri) return true
   const baseId = s.tab.id
-  if (!force && sbConnected.has(baseId)) return true
+  if (sbConnected.has(baseId) && (!force || hasJobs(s.sessionId))) {
+    connState.value = 'connected'
+    return true
+  }
   sbConnected.delete(baseId)
 
   connState.value = 'connecting'
@@ -231,7 +226,7 @@ async function ensureSidebarSession(s: Source, force = false): Promise<boolean> 
   cleanupConnListeners()
 
   let passwordToSave: string | undefined
-  unlistenKbd = await listen<{ prompts: { prompt: string; echo: boolean }[] }>(
+  const unlisten = await listen<{ prompts: { prompt: string; echo: boolean }[] }>(
     `ssh_keyboard_${s.sessionId}`,
     ({ payload: { prompts } }) => {
       if (source.value?.sessionId !== s.sessionId) return
@@ -247,8 +242,9 @@ async function ensureSidebarSession(s: Source, force = false): Promise<boolean> 
       }
     },
   )
-  listenProgress(s)
 
+  if (disposed || source.value !== s) { unlisten(); return false }
+  unlistenKbd = unlisten
   try {
     await invoke('sftp_connect', {
       tabId: s.sessionId,
@@ -259,10 +255,16 @@ async function ensureSidebarSession(s: Source, force = false): Promise<boolean> 
       s.tab.password = passwordToSave
       passwordToSave = undefined
     }
+    if (disposed || !tabs.tabs.includes(s.tab)) {
+      closeSidebarSession(baseId)
+      return false
+    }
     sbConnected.add(baseId)
+    if (source.value !== s) return false
     connState.value = 'connected'
     return true
   } catch (err) {
+    if (disposed || source.value !== s) return false
     connState.value = 'error'
     connError.value = backendError(err) || t('terminal.connectionFailed')
     return false
@@ -282,19 +284,9 @@ function cancelKbd() {
   if (prompt) invoke('ssh_keyboard_response', { tabId: prompt.id, answers: [] }).catch(() => {})
 }
 
-// SFTP/FTP tabs have their own listeners; this one only feeds the sidebar's bar
-async function listenProgress(s: Source) {
-  unlistenProgress?.()
-  unlistenProgress = await listen<{ transferred: number; total: number }>(
-    `${s.proto}_progress_${s.sessionId}`,
-    (e) => { if (transfer.value) transfer.value = { ...transfer.value, ...e.payload } },
-  )
-}
-
 function cleanupConnListeners() {
   cancelKbd()
   unlistenKbd?.(); unlistenKbd = null
-  unlistenProgress?.(); unlistenProgress = null
 }
 
 // ── listing ─────────────────────────────────────────────────────────────────
@@ -304,20 +296,22 @@ async function reload(reconnect = false) {
   if (!s) return
   if (s.isSidebar) {
     const ok = await ensureSidebarSession(s, reconnect)
-    if (!ok) return
+    if (!ok || disposed || s !== source.value) return
   } else {
     connState.value = 'connected'
-    listenProgress(s)
   }
   if (!path.value) {
     // Back to the folder of the previous session of this tab, if it still exists
     const remembered = settings.restoreFolder ? loadSessionFolders(s.tab.id).remote : undefined
-    path.value = remembered ?? await homeDir(s).catch(() => '/')
+    const initial = remembered ?? await homeDir(s).catch(() => '/')
+    if (disposed || s !== source.value) return
+    path.value = initial
   }
   await list()
+  if (disposed || s !== source.value || !listError.value) return
   // The remembered folder may be gone (unmounted, deleted): fall back to home
   const home = await homeDir(s).catch(() => '/')
-  if (listError.value && home && home !== path.value) {
+  if (!disposed && s === source.value && listError.value && home && home !== path.value) {
     path.value = home
     await list()
   }
@@ -334,30 +328,36 @@ async function homeDir(s: Source): Promise<string> {
  * Lists the current folder. A dead session (the tab was reconnected, the
  * channel dropped) is reopened once instead of leaving an empty panel behind.
  */
-async function list() {
+async function list(folder = path.value) {
   const s = source.value
-  if (!s || !hasTauri) { entries.value = []; return }
+  if (!s || disposed || !folder) return
+  const revision = ++listing
+  const current = () => !disposed && s === source.value && revision === listing
+  const fetchEntries = () => invoke<FileEntry[]>(listCmd(s), { tabId: s.sessionId, path: folder })
   loading.value = true
   listError.value = ''
   try {
-    entries.value = await invoke<FileEntry[]>(listCmd(s), { tabId: s.sessionId, path: path.value })
-    rememberSessionFolder(s.tab.id, 'remote', path.value)
-  } catch (e) {
-    if (!s.isSidebar || !isDeadSession(e)) {
-      listError.value = backendError(e)
-    } else if (await ensureSidebarSession(s, true)) {
-      // The sidebar session came back: try the same folder once more
-      try {
-        entries.value = await invoke<FileEntry[]>(listCmd(s), { tabId: s.sessionId, path: path.value })
-        rememberSessionFolder(s.tab.id, 'remote', path.value)
-      } catch (retryErr) {
-        listError.value = backendError(retryErr)
-      }
-    } else {
-      listError.value = connError.value || backendError(e)
+    let result: FileEntry[]
+    try {
+      result = hasTauri ? await fetchEntries() : []
+    } catch (error) {
+      if (!current() || !s.isSidebar || !isDeadSession(error) || hasJobs(s.sessionId)) throw error
+      if (!await ensureSidebarSession(s, true) || !current()) throw error
+      result = await fetchEntries()
+    }
+    if (!current()) return
+    entries.value = result
+    path.value = folder
+    rememberSessionFolder(s.tab.id, 'remote', folder)
+  } catch (error) {
+    if (!current()) return
+    if (folder !== path.value) ui.toast(t('transfer.cantOpen', { path: folder, error: backendError(error) }), 'error')
+    else {
+      entries.value = []
+      listError.value = backendError(error)
     }
   } finally {
-    loading.value = false
+    if (current()) loading.value = false
   }
 }
 
@@ -366,103 +366,54 @@ function listCmd(s: Source) {
 }
 
 async function navigate(p: string) {
-  path.value = p
-  await list()
+  if (loading.value) return
+  await list(p)
 }
 
 // ── operations ────────────────────────────────────────────────────────────────
 
-async function runSteps(direction: 'upload' | 'download', steps: TransferStep[]): Promise<number> {
-  cancelRequested = false
-  const count = steps.filter(st => !st.isDir).length
-  let index = 0
-  for (const step of steps) {
-    if (cancelRequested) break
-    if (!step.isDir) {
-      index++
-      transfer.value = { name: step.name, transferred: 0, total: step.size, direction, index, count }
-    }
-    try {
-      await step.run()
-    } catch (e) {
-      if (String(e) === 'Cancelled') break
-      throw e
-    }
-  }
-  return index
-}
-
-function cancelTransfer() {
-  const s = source.value
-  cancelRequested = true
-  if (s) invoke('transfer_cancel', { tabId: s.sessionId }).catch(() => {})
-}
-
-/** A single file goes through a save dialog; anything else into a chosen folder. */
 async function downloadEntries(sel: FileEntry[]) {
   const s = source.value
-  if (!s || busy.value || !sel.length) return
-  let steps: TransferStep[]
-  if (sel.length === 1 && !sel[0].isDir) {
-    const f = sel[0]
-    const dest = await saveDialog({ defaultPath: f.name })
-    if (!dest) return
-    steps = [{ name: f.name, size: f.size, isDir: false, run: () => fsOf(s).download(f.path, dest) }]
+  if (!s || busy.value || !sel.length || !hasTauri) return
+  const fs = fsOf(s)
+  const first = sel[0]
+  if (sel.length === 1 && !first.isDir) {
+    const dest = await saveDialog({ defaultPath: first.name })
+    if (!dest || s !== source.value) return
+    enqueue(fs, 'download', first.name, dest, async () => [
+      { name: first.name, size: first.size, isDir: false, run: () => fs.download(first.path, dest) },
+    ])
   } else {
     const dir = await openDialog({ directory: true })
-    if (typeof dir !== 'string') return
-    busy.value = true
-    try {
-      steps = await planDownload(fsOf(s), sel, dir)
-    } catch (e) {
-      busy.value = false
-      notify(t('transfer.downloadFailed', { error: backendError(e) }))
-      return
-    }
+    if (typeof dir !== 'string' || s !== source.value) return
+    enqueue(fs, 'download', first.name, dir, cancelled => planDownload(fs, sel, dir, cancelled))
   }
-  busy.value = true
-  try {
-    const n = await runSteps('download', steps)
-    if (n > 1) ui.toast(t('files.downloaded', n), 'success')
-    panelRef.value?.clearSelection()
-  } catch (e) {
-    notify(t('transfer.downloadFailed', { error: backendError(e) }))
-  } finally {
-    busy.value = false
-    transfer.value = null
-  }
+  panelRef.value?.clearSelection()
 }
 
 function downloadSelected() {
   return downloadEntries(panelRef.value?.getSelected() ?? [])
 }
 
-/** Uploads local files and folders into `dir` (default: the current folder). */
-async function uploadPaths(paths: string[], dir: string | null) {
+function uploadPaths(paths: string[], dir: string | null) {
   const s = source.value
-  if (!s || busy.value || !paths.length) return
-  busy.value = true
-  try {
-    const n = await runSteps('upload', await planUpload(fsOf(s), paths, dir ?? path.value))
-    if (n) ui.toast(t('files.uploaded', n), 'success')
-  } catch (e) {
-    notify(t('transfer.uploadFailed', { error: backendError(e) }))
-  } finally {
-    busy.value = false
-    transfer.value = null
-    await list()
-  }
+  const to = dir ?? path.value
+  if (!s || busy.value || loading.value || listError.value || !paths.length || !to || !hasTauri) return
+  const fs = fsOf(s)
+  enqueue(fs, 'upload', baseName(paths[0]), to, cancelled => planUpload(fs, paths, to, cancelled))
 }
 
 async function uploadFiles(folders = false) {
-  if (!source.value || busy.value) return
+  const s = source.value
+  const to = path.value
+  if (!s || busy.value) return
   const picked = await openDialog({ multiple: true, directory: folders })
-  if (picked) await uploadPaths(Array.isArray(picked) ? picked : [picked], null)
+  if (picked && s === source.value) uploadPaths(Array.isArray(picked) ? picked : [picked], to)
 }
 
 async function deleteSelected() {
   const s = source.value
-  if (!s || busy.value) return
+  if (!s || busy.value || hasJobs(s.sessionId)) return
   const sel = panelRef.value?.getSelected() ?? []
   if (!sel.length) return
   const dirNote = sel.some(e => e.isDir) ? `\n\n${t('transfer.foldersRecursive')}` : ''
@@ -513,8 +464,8 @@ function remoteMenu(entry: FileEntry | null, sel: FileEntry[]): MenuItem[] {
     items.push(
       { label: t('files.downloadTo'), icon: DownloadIcon, disabled: busy.value, action: () => downloadEntries(sel) },
       { separator: true },
-      { label: t('common.rename'), icon: PencilIcon, disabled: !one, action: renameSelected },
-      { label: t('common.delete'), icon: Trash2Icon, danger: true, action: deleteSelected },
+      { label: t('common.rename'), icon: PencilIcon, disabled: !one || locked.value, action: renameSelected },
+      { label: t('common.delete'), icon: Trash2Icon, danger: true, disabled: locked.value, action: deleteSelected },
       { label: t('files.copyPath'), icon: CopyIcon, action: () => navigator.clipboard.writeText(sel.map(e => e.path).join('\n')).catch(() => {}) },
       ...(s.proto === 'sftp' ? [{ label: t('perms.menu'), icon: ShieldIcon, action: () => { permsTarget.value = sel } }] : []),
       { separator: true },
@@ -530,7 +481,7 @@ function remoteMenu(entry: FileEntry | null, sel: FileEntry[]): MenuItem[] {
 }
 
 function renameSelected() {
-  if (busy.value) return
+  if (locked.value) return
   const sel = panelRef.value?.getSelected().filter(e => e.name !== '..') ?? []
   if (sel.length !== 1) return
   renameTarget.value = sel[0]
@@ -573,9 +524,15 @@ async function commitMkdir(name: string) {
 
 // Reload whenever the browsable connection changes.
 watch(() => source.value?.sessionId, () => {
-  cancelKbd()
+  cleanupConnListeners()
+  listing++
+  mkdirOpen.value = false
+  renameTarget.value = null
+  permsTarget.value = null
   path.value = ''
   entries.value = []
+  loading.value = false
+  listError.value = ''
   if (source.value) reload()
   else connState.value = 'connected'
 }, { immediate: true })
@@ -595,6 +552,7 @@ async function pollTerminalCwd() {
   try {
     const cwd = await invoke<string | null>('terminal_cwd', { tabId: s.tab.id }).catch(() => null)
     if (!cwd || cwd === terminalCwd || source.value !== s) return
+    if (loading.value) return
     terminalCwd = cwd
     if (cwd !== path.value) await navigate(cwd)
   } finally {
@@ -639,6 +597,7 @@ watch(() => tabs.tabs.map(t => `${t.id}:${t.status}`), (states) => {
 })
 
 onUnmounted(() => {
+  disposed = true
   cleanupConnListeners()
   if (followTimer) clearInterval(followTimer)
   for (const baseId of [...sbConnected]) closeSidebarSession(baseId)
@@ -789,49 +748,4 @@ onUnmounted(() => {
 .rbrowser__abtn--danger:hover:not(:disabled) { color: var(--color-danger); }
 .rbrowser__abtn:disabled { opacity: .35; cursor: not-allowed; }
 
-.rbrowser__progress {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 10px;
-  background: var(--bg-elevated);
-  border-top: 1px solid var(--border-subtle);
-  flex-shrink: 0;
-}
-.rbrowser__progress-name {
-  font-size: 10px;
-  font-family: var(--font-mono);
-  color: var(--text-secondary);
-  max-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.rbrowser__progress-bar {
-  flex: 1;
-  height: 3px;
-  background: var(--border-default);
-  border-radius: 2px;
-  overflow: hidden;
-}
-.rbrowser__progress-count {
-  font-size: 10px;
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-.rbrowser__progress-cancel {
-  display: flex;
-  align-items: center;
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-.rbrowser__progress-cancel:hover { color: var(--color-danger); }
-.rbrowser__progress-fill {
-  height: 100%;
-  background: var(--accent-blue);
-  border-radius: 2px;
-  transition: width 200ms ease;
-}
 </style>

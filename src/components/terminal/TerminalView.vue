@@ -649,14 +649,9 @@ async function submitKbd() {
   await invoke('ssh_keyboard_response', { tabId: props.tab.id, answers })
 }
 
-async function disconnect() {
-  passwordToSave = undefined
-  stopAutoReconnect()
-  cleanupListeners()
-  await invoke(transport.disconnect, { tabId: props.tab.id }).catch(() => {})
-  kbdPrompts.value = []
-  kbdAnswers.value = []
-  sessions.setSessionStatus(props.tab.sessionId, 'idle')
+function disconnect() {
+  // Closing may be declined while the sidebar still has transfers.
+  // onUnmounted tears down the transport after the tab actually closes.
   tabs.close(props.tab.id)
 }
 

@@ -52,7 +52,7 @@
     <div class="sidebar__content">
       <SessionTree v-if="ui.activePanel === 'sessions'" />
 
-      <div v-else-if="ui.activePanel === 'sftp'" class="sftp-panel">
+      <div v-if="ui.activePanel === 'sftp' || sidebarBusy" v-show="ui.activePanel === 'sftp'" class="sftp-panel">
         <!-- Quick switcher across all file-transfer connections -->
         <template v-if="fileManagerTabs.length">
           <div class="sftp-panel__label">{{ t('sidebar.openConnections') }}</div>
@@ -74,7 +74,7 @@
         <RemoteBrowser class="sftp-panel__browser" />
       </div>
 
-      <MacrosPanel v-else-if="ui.activePanel === 'macros'" />
+      <MacrosPanel v-if="ui.activePanel === 'macros'" />
 
     </div>
   </aside>
@@ -86,6 +86,7 @@ import {
   ArrowUpDownIcon, LayersIcon, PanelLeftCloseIcon, CheckIcon,
 } from 'lucide-vue-next'
 import SessionTree from '@/components/sessions/SessionTree.vue'
+import { jobs } from '@/composables/transfers'
 import RemoteBrowser from '@/components/sftp/RemoteBrowser.vue'
 import MacrosPanel from '@/components/macros/MacrosPanel.vue'
 import { useUiStore, SIDEBAR_DEFAULT_WIDTH } from '@/stores/ui'
@@ -94,6 +95,7 @@ import { useI18n } from 'vue-i18n'
 import { SORT_OPTIONS, GROUP_OPTIONS, type SessionSort, type SessionGroupBy, type SessionViewLabelKey } from '@/utils/sessionView'
 
 const ui = useUiStore()
+const sidebarBusy = computed(() => jobs.some(j => j.fs.tabId.startsWith('sb_')))
 const tabs = useTabsStore()
 const { t } = useI18n()
 

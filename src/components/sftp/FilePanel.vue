@@ -15,6 +15,9 @@
     <div class="fpanel__header">
       <span class="fpanel__label">{{ label }}</span>
       <div class="fpanel__header-actions">
+        <button class="fpanel__btn" :title="t('manager.back')" :disabled="loading || history.index <= 0" @click="travel(-1)"><ArrowLeftIcon :size="13" /></button>
+        <button class="fpanel__btn" :title="t('manager.forward')" :disabled="loading || history.index >= history.paths.length - 1" @click="travel(1)"><ArrowRightIcon :size="13" /></button>
+        <FolderBookmarks v-if="scope" :scope="scope" :path="path" @navigate="emit('navigate', $event)" />
         <button class="fpanel__btn" :disabled="!parentPath" @click.stop="navigateUp" :title="t('files.goUp')">
           <ArrowUpIcon :size="13" />
         </button>
@@ -40,12 +43,19 @@
         <option v-if="!currentDrive" value="" disabled>—</option>
         <option v-for="d in drives" :key="d" :value="d">{{ driveLabel(d) }}</option>
       </select>
-      <input
+      <div v-if="!editing" ref="crumbBar" class="crumbs" :title="path" @dblclick="editPath">
+        <template v-for="(part, index) in breadcrumbs(path)" :key="part.path">
+          <ChevronRightIcon v-if="index" :size="11" />
+          <button :title="part.path" @click="part.path === path ? editPath() : emit('navigate', part.path)">{{ part.name }}</button>
+        </template>
+      </div>
+      <button v-if="!editing" class="fpanel__btn" :title="t('manager.edit')" @click="editPath"><PencilIcon :size="12" /></button>
+      <input v-if="editing" ref="pathInput"
         class="fpanel__path-input"
         v-model="pathEdit"
         @keydown.enter.stop="commitPath"
-        @keydown.escape.stop="pathEdit = path"
-        @blur="pathEdit = path"
+        @keydown.escape.stop="editing = false"
+        @blur="editing = false"
         @focus="$emit('focus')"
         @click.stop
         spellcheck="false"
@@ -178,12 +188,14 @@ const colWidths = moduleRef<{ size: number; date: number }>((() => {
 import { isEditableTarget } from '@/utils/dom'
 import { useI18n } from 'vue-i18n'
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import FolderBookmarks from './FolderBookmarks.vue'
+import { breadcrumbs, FolderHistory } from '@/utils/fileNavigation'
 import ContextMenu, { type MenuItem } from '@/components/common/ContextMenu.vue'
 import { registerOsDrop, osDropHover } from '@/composables/osFileDrop'
 import { parentOf } from '@/utils/path'
 import { permString } from '@/utils/perms'
 import {
-  ArrowUpIcon, RefreshCwIcon, FolderPlusIcon,
+  ArrowLeftIcon, ArrowRightIcon, ChevronRightIcon, PencilIcon, ArrowUpIcon, RefreshCwIcon, FolderPlusIcon,
   FolderIcon, FileIcon, CornerUpLeftIcon, AlertCircleIcon,
 } from 'lucide-vue-next'
 
@@ -203,6 +215,7 @@ const props = defineProps<{
   entries: FileEntry[]
   loading: boolean
   showParent?: boolean
+  scope?: string
   /** Why the folder could not be read (shown instead of "empty") */
   error?: string
   active: boolean
@@ -239,6 +252,29 @@ const rootEl = ref<HTMLElement>()
 const listEl = ref<HTMLElement>()
 
 const pathEdit = ref(props.path)
+const editing = ref(false)
+const pathInput = ref<HTMLInputElement>()
+const crumbBar = ref<HTMLElement>()
+const history = ref(new FolderHistory())
+
+function travel(delta: number) {
+  if (props.loading) return
+  const path = history.value.move(delta)
+  if (path) emit('navigate', path)
+}
+function editPath() {
+  pathEdit.value = props.path
+  editing.value = true
+  nextTick(() => { pathInput.value?.focus(); pathInput.value?.select() })
+}
+watch(() => props.scope, () => { history.value = new FolderHistory() })
+watch(() => [props.path, props.loading, props.error, props.scope], () => {
+  if (!props.loading && !props.error && props.path) history.value.visit(props.path)
+  else if (props.error) history.value.pending = -1
+}, { immediate: true })
+watch([crumbBar, () => props.path], () => {
+  if (crumbBar.value) crumbBar.value.scrollLeft = crumbBar.value.scrollWidth
+}, { flush: 'post' })
 const cursor   = ref<string | null>(null)
 const selected = ref<Set<string>>(new Set())
 const lastClickIdx = ref(-1)
@@ -258,7 +294,8 @@ const sorted = computed(() => {
   const dotdot = items.findIndex(e => e.name === '..')
   let prefix: FileEntry[] = []
   if (dotdot !== -1) {
-    prefix = items.splice(dotdot, 1)
+    const parent = items.splice(dotdot, 1)
+    if (!props.showParent) prefix = parent
   }
 
   items.sort((a, b) => {
@@ -285,7 +322,13 @@ const selectedTotalSize = computed(() =>
 
 // ── Watch ───────────────────────────────────────────────────────────────────
 
-watch(() => props.path, (p) => { pathEdit.value = p })
+watch(() => props.path, () => {
+  editing.value = false
+  selected.value.clear()
+  lastClickIdx.value = -1
+  cursor.value = null
+  if (listEl.value) listEl.value.scrollTop = 0
+})
 watch(() => props.entries, () => {
   // keep cursor valid
   if (cursor.value && !props.entries.find(e => e.path === cursor.value)) {
@@ -296,6 +339,8 @@ watch(() => props.entries, () => {
 // ── Navigation ───────────────────────────────────────────────────────────────
 
 function commitPath() {
+  editing.value = false
+  rootEl.value?.focus()
   if (pathEdit.value && pathEdit.value !== props.path) {
     emit('navigate', pathEdit.value)
   }
@@ -572,6 +617,13 @@ function toggleSort(field: SortField) {
 // ── Keyboard ────────────────────────────────────────────────────────────────
 
 function onKeyDown(e: KeyboardEvent) {
+  if (e.ctrlKey && e.code === 'KeyL') { e.preventDefault(); editPath(); return }
+  if (e.altKey && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+    e.preventDefault()
+    travel(e.key === 'ArrowLeft' ? -1 : 1)
+    return
+  }
+  if ((e.target as HTMLElement).closest('button') && ['Enter', ' '].includes(e.key)) return
   // Keys typed into the path field edit the path, not the file list
   if (isEditableTarget(e.target)) return
   if (e.key === 'Backspace') {
@@ -688,7 +740,14 @@ defineExpose({
   flex-shrink: 0;
 }
 
+.crumbs { display: flex; align-items: center; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; background: var(--bg-app); border: 1px solid var(--border-default); border-radius: var(--r-xs); color: var(--text-muted); }
+.crumbs > * { flex: none; }
+.crumbs button { font: 12px var(--font-mono); color: var(--text-primary); padding: 2px 4px; white-space: pre; }
+.crumbs button:hover { background: var(--bg-hover); color: var(--accent-blue); }
 .fpanel__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: .08em;

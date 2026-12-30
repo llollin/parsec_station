@@ -2,6 +2,8 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { Tab, Session, SessionType, SessionStatus } from '@/types'
 import { useSessionsStore } from '@/stores/sessions'
+import { hasJobs, stopTransfers } from '@/composables/transfers'
+import { t } from '@/i18n'
 import { useUiStore } from '@/stores/ui'
 
 /** Connection settings a tab copies from its session (everything but the type, which picks the view). */
@@ -53,6 +55,17 @@ export const useTabsStore = defineStore('tabs', () => {
   }
 
   function close(tabId: string) {
+    if (hasJobs(tabId) || hasJobs('sb_' + tabId)) {
+      void import('@/utils/dialogs').then(async ({ confirmDialog }) => {
+        if (await confirmDialog(t('manager.closeQueue'))) {
+          await Promise.all([stopTransfers(tabId), stopTransfers('sb_' + tabId)])
+          closeTab(tabId)
+        }
+      })
+    } else closeTab(tabId)
+  }
+
+  function closeTab(tabId: string) {
     const idx = tabs.value.findIndex(t => t.id === tabId)
     if (idx === -1) return
     const { isActive: wasActive, sessionId } = tabs.value[idx]

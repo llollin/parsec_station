@@ -51,7 +51,7 @@ export function useHotkeys() {
   const ui   = useUiStore()
 
   function onKeyDown(e: KeyboardEvent) {
-    if (ui.showQuickConnect || pendingRun.value) return
+    if (ui.showQuickConnect || pendingRun.value || document.querySelector('dialog[open]')) return
     if (e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && /^Digit[1-9]$/.test(e.code)
       && !document.querySelector('[role="dialog"], .term-creds, .cred-box')) {
       const macro = useMacrosStore().macros.find(m => m.shortcut === Number(e.code.slice(-1)))

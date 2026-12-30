@@ -157,6 +157,18 @@ const pages: HelpPage[] = [
 </table>`,
       },
       {
+        title: 'Paths and bookmarks',
+        html: `<p>Click a folder in the path bar to visit it. Use the pencil or <kbd>Ctrl+L</kbd> to edit the path. Navigate history with <kbd>Alt+←</kbd> and <kbd>Alt+→</kbd>. The star opens remote folder bookmarks. They are stored on this computer per host, port, protocol and user. SSH and SFTP share bookmarks.</p>`,
+      },
+      {
+        title: 'Transfer queue',
+        html: `<p>You can add jobs, change folders or switch tabs while copying. Each job keeps its original destination. Click the indicator at the bottom of the window to view all queues. Pausing takes effect after the current job. Closing a tab with pending transfers requires confirmation.</p>`,
+      },
+      {
+        title: 'Synchronizing folders',
+        html: `<p>Open both folders in SFTP or FTP. Click Synchronize and choose a direction. The comparison uses size and available modification times. File contents are not compared. New files are selected by default. Confirm replacements separately. Empty folders are copied, links and name conflicts are skipped. Destination-only files stay in place.</p>`,
+      },
+      {
         title: 'Selecting and dragging',
         html: `<ul>
 <li>The right mouse button selects files like in Midnight Commander: a click marks a file, dragging marks several in a row. A right-click without moving opens the context menu.</li>
