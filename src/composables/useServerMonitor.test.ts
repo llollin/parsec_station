@@ -40,6 +40,27 @@ it('polls only the active connection, ignores late replies and bounds history', 
   scope.stop()
 })
 
+it('recovers from denied access without scheduling work for inactive connections', async () => {
+  vi.useFakeTimers()
+  const request = vi.mocked(invoke).mockRejectedValueOnce(new Error('Permission denied')).mockResolvedValue(sample)
+  const id = ref('a')
+  const scope = effectScope()
+  const monitor = scope.run(() => useServerMonitor(id, ref(true), ref(false)))!
+  await vi.advanceTimersByTimeAsync(0)
+  expect(monitor.failure.value).toBe('unavailable')
+  expect(monitor.stats.value).toBeNull()
+  for (const tab of ['b', 'c', 'd']) {
+    id.value = tab
+    await nextTick()
+  }
+  await vi.advanceTimersByTimeAsync(30000)
+  expect(monitor.failure.value).toBeNull()
+  expect(request).toHaveBeenCalledTimes(14)
+  expect(request.mock.calls.slice(3).every(([, args]) => (args as {tabId: string}).tabId === 'd')).toBe(true)
+  expect(vi.getTimerCount()).toBe(1)
+  scope.stop()
+})
+
 it('stops polling unsupported servers and allows retry after reconnect', async () => {
   vi.useFakeTimers()
   const id = ref<string | null>('a')

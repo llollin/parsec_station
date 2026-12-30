@@ -4,6 +4,7 @@ import type { Update } from '@tauri-apps/plugin-updater'
 import { useSettingsStore } from '@/stores/settings'
 import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
+import { documentDirty, documentSaving } from '@/composables/remoteDocument'
 import { confirmDialog } from '@/utils/dialogs'
 import { t } from '@/i18n'
 
@@ -89,6 +90,10 @@ export const useUpdaterStore = defineStore('updater', () => {
   /** Runs the installer: open connections are dropped, so ask first. */
   async function install() {
     if (!pending || status.value !== 'ready') return
+    if (documentDirty.value || documentSaving.value) {
+      useUiStore().toast(t('editor.finishEditing'), 'error')
+      return
+    }
     const live = useTabsStore().tabs.filter(tab => tab.status === 'connected' || tab.status === 'connecting')
     if (live.length && !(await confirmDialog(t('updates.confirmRestart', live.length), { okLabel: t('updates.restart') }))) return
     try {

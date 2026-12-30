@@ -18,6 +18,10 @@ static LOCK: Mutex<()> = Mutex::new(());
 
 fn key(create: bool) -> anyhow::Result<Vec<u8>> {
     let entry = keyring::Entry::new("com.parsec.app", "config-backups-v1")?;
+    load_key(&entry, create)
+}
+
+fn load_key(entry: &keyring::Entry, create: bool) -> anyhow::Result<Vec<u8>> {
     match entry.get_secret() {
         Ok(bytes) => Ok(bytes),
         Err(keyring::Error::NoEntry) if create => {
@@ -145,6 +149,49 @@ pub async fn backup_read(app: AppHandle, id: u64) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn restore_separate_profile_after_session_deletion() -> anyhow::Result<()> {
+        use crate::secrets::{extract, inject, SecretCache};
+        use serde_json::json;
+
+        let id = format!("parsec-profile-{}", rand::random::<u64>());
+        let profile = std::env::temp_dir().join(&id);
+        let dir = profile.join("backups");
+        let entry = keyring::Entry::new("com.parsec.app", &id)?;
+        let cache = SecretCache::default();
+        let result = (|| -> anyhow::Result<()> {
+            let original = json!({
+                "version": 1,
+                "groups": [{"id":"lab","sessions":[{"id":id,"password":"test-password"}]}],
+                "macros": [{"id":"task","sessionId":id,"text":"uptime"}],
+                "preferences": {"parsec.settings":"{\"fontSize\":17}"}
+            });
+            let mut groups = original["groups"].clone();
+            extract(&mut groups, &cache);
+            assert!(groups[0]["sessions"][0].get("password").is_none());
+            let stamp = save(&dir, original.clone(), &load_key(&entry, true)?)?;
+            extract(&mut json!([]), &cache);
+            let restored = read(&dir, stamp, &load_key(&entry, false)?)?;
+            assert_eq!(restored, original);
+
+            let sessions = profile.join("sessions.json");
+            let mut groups = restored["groups"].clone();
+            extract(&mut groups, &cache);
+            crate::write_json_file(&sessions, &groups).map_err(anyhow::Error::msg)?;
+            let mut loaded: Value = serde_json::from_slice(&fs::read(sessions)?)?;
+            assert!(loaded[0]["sessions"][0].get("password").is_none());
+            inject(&mut loaded, &SecretCache::default());
+            assert_eq!(loaded, original["groups"]);
+            Ok(())
+        })();
+        extract(&mut json!([]), &cache);
+        let _ = entry.delete_credential();
+        if profile.exists() {
+            fs::remove_dir_all(profile)?;
+        }
+        result
+    }
+
     #[test]
     fn encrypted_history() -> anyhow::Result<()> {
         let dir = std::env::temp_dir().join(format!("parsec-test-{}", rand::random::<u64>()));

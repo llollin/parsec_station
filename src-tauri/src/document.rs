@@ -238,6 +238,15 @@ mod tests {
 
     #[test]
     fn ftp_conflict_does_not_issue_store() {
+        check_ftp_write(false);
+    }
+
+    #[test]
+    fn ftp_disconnect_before_transfer_confirmation_is_not_success() {
+        check_ftp_write(true);
+    }
+
+    fn check_ftp_write(disconnect: bool) {
         use std::{
             io::{BufRead, BufReader, Write},
             net::TcpListener,
@@ -276,6 +285,9 @@ mod tests {
                             stream.read_to_end(&mut file).unwrap();
                         }
                         drop(stream);
+                        if disconnect && writes > 0 {
+                            break;
+                        }
                         write!(socket, "226 Done\r\n").unwrap();
                     }
                     other => panic!("Unexpected command {other}"),
@@ -294,7 +306,12 @@ mod tests {
             ftp_document(&mut ftp, "/test", edit("abd")).unwrap(),
             Some(b"abc".to_vec())
         );
-        assert_eq!(ftp_document(&mut ftp, "/test", edit("abc")).unwrap(), None);
+        let result = ftp_document(&mut ftp, "/test", edit("abc"));
+        if disconnect {
+            assert!(result.is_err());
+        } else {
+            assert_eq!(result.unwrap(), None);
+        }
         drop(ftp);
         assert_eq!(server.join().unwrap(), (1, b"ok".to_vec()));
     }

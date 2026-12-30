@@ -71,7 +71,6 @@ const en = {
     backupError: 'Could not create or read backups. Check free disk space and access to the system credential store.',
     noBackups: 'No backups yet.',
     restoreBackup: 'Restore',
-    backupDirty: 'Wait for the remote file to finish saving or close the editor.',
     backupConfirm: 'Replace your configuration and saved passwords with the version from {date}? All connections will close and the Parsec window will reload.',
     restoreError: 'Could not restore the configuration. Check credential store and disk access or choose another backup.',
     title: 'Settings',
@@ -651,6 +650,7 @@ const en = {
   },
 
   editor: {
+    finishEditing: 'Save your changes or close the remote file editor before continuing.',
     preview: 'Preview',
     edit: 'Built-in editor',
     external: 'Open in external editor',

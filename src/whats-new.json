@@ -1,4 +1,20 @@
 {
+  "0.3.0": {
+    "ru": [
+      { "title": "Восстановление соединений", "desc": "После обрыва связи Parsec повторяет подключение. Попытку можно отменить. При запуске восстанавливаются вкладки, панели и последние папки." },
+      { "title": "Рабочее пространство", "desc": "Дублируйте соединения и делите вкладки на панели. Откройте палитру команд по Ctrl+Shift+P или быстрое подключение по Ctrl+P." },
+      { "title": "Удалённые файлы", "desc": "Нажмите F3 для просмотра текста и изображений или F4 для редактирования текста. Перед перезаписью редактор проверит, изменился ли файл на сервере." },
+      { "title": "Мониторинг Linux", "desc": "Нажмите на показатели в строке состояния, чтобы открыть графики, сведения о системе и список процессов." },
+      { "title": "Резервные копии", "desc": "В настройках можно восстановить одну из десяти последних зашифрованных версий конфигурации. Для этого нужен ключ из системного хранилища." }
+    ],
+    "en": [
+      { "title": "Connection recovery", "desc": "Parsec retries dropped connections. You can cancel the retry. Tabs, panes and recent folders return on startup." },
+      { "title": "Workspace", "desc": "Duplicate connections and split tabs into panes. Press Ctrl+Shift+P for the command palette or Ctrl+P for Quick Connect." },
+      { "title": "Remote files", "desc": "Press F3 to preview text and images or F4 to edit text. The editor checks for changes on the server before overwriting a file." },
+      { "title": "Linux monitoring", "desc": "Click the status bar metrics to see charts, system information and running processes." },
+      { "title": "Backups", "desc": "Restore one of the last ten encrypted configurations in Settings. Recovery requires the key in your system credential store." }
+    ]
+  },
   "0.2.0": {
     "ru": [
       { "title": "Быстрое подключение", "desc": "Нажмите «+» или Ctrl+P, чтобы найти сохранённую сессию или создать новую." },

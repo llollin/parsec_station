@@ -272,7 +272,7 @@ const { t, locale } = useI18n()
 const formatDate = (id: number) => new Date(id).toLocaleString(locale.value)
 
 async function restore(id: number) {
-  if (documentDirty.value || documentSaving.value) return notify(t('settings.backupDirty'), 'warning')
+  if (documentDirty.value || documentSaving.value) return notify(t('editor.finishEditing'), 'warning')
   if (!await confirmDialog(t('settings.backupConfirm', { date: formatDate(id) }), {
     okLabel: t('settings.restoreBackup'),
   })) return
