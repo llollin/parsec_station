@@ -4,7 +4,7 @@
     <div class="term-toolbar">
       <div class="term-toolbar__left">
         <span class="term-toolbar__status-dot" :class="`dot--${tab.status}`" />
-        <span class="term-toolbar__session">{{ tab.title }}</span>
+        <span class="term-toolbar__session" :title="tab.title + ' · ' + hostLabel">{{ tab.title }}</span>
         <span class="term-toolbar__host mono">{{ hostLabel }}</span>
         <span
           v-if="forwards.length"
@@ -122,7 +122,7 @@
             <div v-for="(p, i) in kbdPrompts" :key="i" class="cred-field">
               <label class="cred-label">{{ backendError(p.prompt).replace(/:?\s*$/, '') }}</label>
               <input
-                :ref="el => { if (el && i === 0) (el as HTMLInputElement).focus() }"
+                :ref="el => { if (tab.isActive && el && i === 0) (el as HTMLInputElement).focus() }"
                 class="cred-input"
                 :type="p.echo ? 'text' : 'password'"
                 v-model="kbdAnswers[i]"
@@ -185,6 +185,7 @@
 </template>
 
 <script setup lang="ts">
+import { useReconnect } from '@/composables/useReconnect'
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
@@ -214,7 +215,7 @@ import { isTerminal } from '@/utils/tabKinds'
 import { localEchoFor } from '@/utils/localEcho'
 import { backendError } from '@/utils/backendError'
 import { shellQuote } from '@/utils/path'
-import { loadSessionFolders, rememberSessionFolder, forgetSessionFolders } from '@/utils/sessionFolders'
+import { loadSessionFolders, rememberSessionFolder } from '@/utils/sessionFolders'
 import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{ tab: Tab }>()
@@ -494,38 +495,8 @@ function stopRememberingFolder() {
 
 // ── Auto-reconnect after a dropped connection ──────────────────────────────
 
-const RECONNECT_DELAYS = [2, 5, 10, 20, 30]
-
-const autoReconnect = ref<{ attempt: number; secondsLeft: number | null }>({ attempt: 0, secondsLeft: null })
-let reconnectTimer: ReturnType<typeof setInterval> | null = null
-
-function stopAutoReconnect() {
-  if (reconnectTimer) clearInterval(reconnectTimer)
-  reconnectTimer = null
-  autoReconnect.value = { attempt: 0, secondsLeft: null }
-}
-
-/** Schedules the next attempt; returns false when auto-reconnect is off or exhausted. */
-function scheduleReconnect(): boolean {
-  if (!settings.autoReconnect || autoReconnect.value.attempt >= settings.reconnectAttempts) {
-    stopAutoReconnect()
-    return false
-  }
-  const attempt = autoReconnect.value.attempt + 1
-  let left = RECONNECT_DELAYS[Math.min(attempt - 1, RECONNECT_DELAYS.length - 1)]
-  autoReconnect.value = { attempt, secondsLeft: left }
-  if (reconnectTimer) clearInterval(reconnectTimer)
-  reconnectTimer = setInterval(() => {
-    left -= 1
-    autoReconnect.value.secondsLeft = left
-    if (left <= 0) {
-      clearInterval(reconnectTimer!)
-      reconnectTimer = null
-      reconnect(true)
-    }
-  }, 1000)
-  return true
-}
+const { countdown: autoReconnect, cancel: stopAutoReconnect, schedule: scheduleReconnect,
+  failed: retryFailed, retryNow: reconnect } = useReconnect(reopenTerminal)
 
 async function connect() {
   if (!isTauri || !term) return
@@ -557,7 +528,6 @@ async function connect() {
     cleanupListeners()
     forwards.value = []
     tabs.setStatus(props.tab.id, 'error')
-    sessions.setSessionStatus(props.tab.sessionId, 'error')
     const { lost, message } = e.payload
     if (lost) {
       const what = isSerial ? t('terminal.serialDisconnected') : t('terminal.connectionLost')
@@ -567,6 +537,7 @@ async function connect() {
       // `exit` in a local shell: nothing to look at, close the tab like a console window
       tabs.close(props.tab.id)
     } else {
+      stopAutoReconnect()
       // The remote side ended the session on purpose (logout, exit) — don't fight it
       errorMsg.value = message ? backendError(message) : (isSerial ? t('terminal.serialClosed') : t('terminal.remoteClosed'))
     }
@@ -604,7 +575,6 @@ async function connect() {
     if (isSsh && !shownFiles && settings.autoShowFiles && props.tab.isActive) ui.showFileBrowser()
     shownFiles = true
     tabs.setStatus(props.tab.id, 'connected')
-    sessions.setSessionStatus(props.tab.sessionId, 'connected')
     // Back to the folder of the previous session of this tab, once the shell is ready
     if (isSsh && connectCount > 0) scheduleFolderRestore()
     connectCount += 1
@@ -613,24 +583,19 @@ async function connect() {
     fitAddon?.fit()
     // The size may have changed while disconnected
     if (term) invoke(transport.resize, { tabId: props.tab.id, cols: term.cols, rows: term.rows }).catch(() => {})
-    term?.focus()
+    if (props.tab.isActive) term?.focus()
   } catch (err) {
     passwordToSave = undefined
     cleanupListeners()
     kbdPrompts.value = []
     tabs.setStatus(props.tab.id, 'error')
-    sessions.setSessionStatus(props.tab.sessionId, 'error')
     errorMsg.value = backendError(err) || t('terminal.connectionFailed')
     // Keep retrying only while recovering from a dropped connection
-    if (autoReconnect.value.attempt > 0) scheduleReconnect()
+    retryFailed()
   }
 }
 
-/** `auto` keeps the retry counter going; a manual reconnect starts fresh. */
-async function reconnect(auto = false) {
-  if (!auto) stopAutoReconnect()
-  else if (reconnectTimer) { clearInterval(reconnectTimer); reconnectTimer = null }
-  autoReconnect.value.secondsLeft = null
+async function reopenTerminal() {
   cleanupListeners()
   // Keep the old output, mark where the new session starts
   term?.write(`\r\n\x1b[2m── ${t('terminal.reconnectingMark')} ──\x1b[0m\r\n`)
@@ -718,6 +683,7 @@ function toggleSearch() {
 
 // Capture phase: xterm would otherwise swallow the keystroke
 function onFindHotkey(e: KeyboardEvent) {
+  if (ui.showPalette || ui.showQuickConnect || document.querySelector('dialog[open]')) return
   if (!props.tab.isActive || !e.ctrlKey || !e.shiftKey || e.altKey) return
   if (e.code !== 'KeyF') return // physical key — works in any keyboard layout
   e.preventDefault()
@@ -778,8 +744,6 @@ onUnmounted(() => {
   resizeObserver?.disconnect()
   cleanupListeners()
   invoke(transport.disconnect, { tabId: props.tab.id }).catch(() => {})
-  // The tab is gone: its folder means nothing to the next one (ids are unique)
-  forgetSessionFolders(props.tab.id)
   term?.dispose()
   term = null
 })
@@ -803,22 +767,24 @@ watch(() => theme.active, (scheme) => {
   if (term) term.options.theme = xtermTheme(scheme)
 })
 
-// Re-fit when this tab becomes visible (active, or shown in a tile)
-watch(
-  () => props.tab.isActive || ui.tileTabs,
-  (active) => {
-    if (active && props.tab.status === 'connected') {
-      nextTick(() => {
-        fitAddon?.fit()
-        term?.focus()
-      })
-    }
-  },
-)
+// Visibility and focus differ when several panes share the screen.
+watch(() => tabs.isVisible(props.tab.id), visible => {
+  if (visible && props.tab.status === 'connected') nextTick(() => fitAddon?.fit())
+})
+
+watch(() => props.tab.isActive, async active => {
+  if (!active || props.tab.status !== 'connected') return
+  await nextTick()
+  if (props.tab.isActive && !document.querySelector('dialog[open]')) {
+    if (searchOpen.value) searchInput.value?.focus()
+    else term?.focus()
+  }
+})
 </script>
 
 <style scoped>
 .terminal-view {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -911,6 +877,20 @@ watch(
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.term-toolbar__left { min-width: 0; overflow: hidden; white-space: nowrap; }
+.term-toolbar__session, .term-toolbar__host { overflow: hidden; text-overflow: ellipsis; }
+.term-toolbar__right { overflow-x: auto; scrollbar-width: none; flex-shrink: 0; max-width: 90%; }
+.term-toolbar__right > * { flex-shrink: 0; }
+
+@container (max-width: 580px) {
+  .term-toolbar { padding: 0 6px; }
+  .term-toolbar__host, .term-toolbar__sep { display: none; }
+  .term-toolbar__right { gap: 1px; max-width: 75%; }
+}
+@container (max-width: 350px) {
+  .term-toolbar__right { max-width: 65%; }
 }
 
 .term-toolbar__status-dot {

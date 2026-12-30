@@ -24,6 +24,7 @@ export interface AppSettings {
   highlightOutput: boolean
   /** Connections */
   keepaliveSecs: number
+  restoreTabs: boolean
   autoReconnect: boolean
   reconnectAttempts: number
   /** CPU / RAM / network / disk of the SSH server in the status bar */
@@ -58,6 +59,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   copyOnSelect: false,
   highlightOutput: true,
   keepaliveSecs: 30,
+  restoreTabs: true,
   autoReconnect: true,
   reconnectAttempts: 10,
   serverMonitor: true,

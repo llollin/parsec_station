@@ -2,7 +2,7 @@
   <div class="tabbar">
     <div class="tabbar__tabs" ref="tabsEl">
       <div
-        v-for="tab in tabs.tabs"
+        v-for="tab in tabs.headers"
         :key="tab.id"
         class="tabbar__tab"
         :class="[`tabbar__tab--${tab.type}`, { 'tabbar__tab--active': tab.isActive }]"
@@ -11,14 +11,15 @@
         tabindex="0"
         @click="tabs.activate(tab.id)"
         @keydown.enter.space.prevent="tabs.activate(tab.id)"
-        @mousedown.middle.prevent="tabs.close(tab.id)"
+        @mousedown.middle.prevent="tabs.close(tab.id, true)"
       >
         <span class="tabbar__tab-dot" :class="`dot--${tab.status}`" />
         <component :is="typeIcon(tab.type)" :size="13" class="tabbar__tab-icon" />
         <span class="tabbar__tab-title">{{ tab.title }}</span>
+        <small v-if="tabs.paneCount(tab.id) > 1">×{{ tabs.paneCount(tab.id) }}</small>
         <button
           class="tabbar__tab-close"
-          @click.stop="tabs.close(tab.id)"
+          @click.stop="tabs.close(tab.id, true)"
           :title="t('common.closeTab')"
         >
           <XIcon :size="10" />
@@ -42,6 +43,28 @@
     </div>
 
     <div class="tabbar__tools">
+      <button class="tabbar__tool" :title="t('hotkeys.palette') + ' (Ctrl+Shift+P)'" @click="ui.showPalette = true">
+        <CommandIcon :size="14" />
+      </button>
+      <template v-if="tabs.activeTab">
+        <button class="tabbar__tool" :title="t('panes.right')" @click="tabs.duplicate(tabs.activeTab.id, 'x')">
+          <Columns2Icon :size="14" />
+        </button>
+        <button class="tabbar__tool" :title="t('panes.down')" @click="tabs.duplicate(tabs.activeTab.id, 'y')">
+          <Rows2Icon :size="14" />
+        </button>
+        <button v-if="tabs.paneCount(tabs.activeTab.id) > 1" class="tabbar__tool" :title="t('panes.close')" @click="tabs.close(tabs.activeTab.id)">
+          <PanelRightCloseIcon :size="14" />
+        </button>
+      </template>
+      <button
+        v-if="tabs.activeTab"
+        class="tabbar__tool"
+        :title="t('tabBar.duplicate')"
+        @click="tabs.duplicate(tabs.activeTab.id)"
+      >
+        <CopyPlusIcon :size="14" />
+      </button>
       <button
         v-if="ui.tileTabs"
         class="tabbar__tool"
@@ -54,7 +77,7 @@
       <button
         class="tabbar__tool"
         :class="{ 'tabbar__tool--on': ui.tileTabs }"
-        :disabled="tabs.tabs.length < 2 && !ui.tileTabs"
+        :disabled="tabs.groups.length < 2 && !ui.tileTabs"
         :title="t('tabBar.tile')"
         @click="ui.tileTabs = !ui.tileTabs"
       >
@@ -63,14 +86,16 @@
     </div>
 
   </div>
+  <CommandPalette v-if="ui.showPalette" />
   <QuickConnect v-if="ui.showQuickConnect" />
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import CommandPalette from './CommandPalette.vue'
 import QuickConnect from '../sessions/QuickConnect.vue'
 import {
-  XIcon, PlusIcon,
+  XIcon, PlusIcon, CopyPlusIcon, Columns2Icon, Rows2Icon, PanelRightCloseIcon, CommandIcon,
   TerminalIcon, MonitorIcon, FolderOpenIcon, RadioIcon, SquareTerminalIcon, LayoutGridIcon, RadioTowerIcon,
 } from 'lucide-vue-next'
 import { openLocalTerminal } from '@/composables/localShell'
@@ -83,6 +108,10 @@ const tabs = useTabsStore()
 const ui = useUiStore()
 const { t } = useI18n()
 const tabsEl = ref<HTMLElement>()
+
+watch(() => tabs.activeTab?.id, () => {
+  tabsEl.value?.querySelector('.tabbar__tab--active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}, { flush: 'post' })
 
 function typeIcon(type: SessionType) {
   const map: Record<SessionType, any> = {

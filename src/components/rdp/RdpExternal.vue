@@ -25,7 +25,7 @@
           v-if="tab.status === 'error' || tab.status === 'idle'"
           class="rdp-btn"
           :title="t('common.reconnect')"
-          @click="connect"
+          @click="retryNow"
         >
           <RefreshCwIcon :size="13" />
         </button>
@@ -100,7 +100,8 @@
         <AlertCircleIcon :size="40" />
         <p class="rdp-state__title">{{ t('terminal.connectionFailed') }}</p>
         <p class="rdp-state__sub rdp-error-msg">{{ errorMsg }}</p>
-        <button class="rdp-retry-btn" @click="connect">
+        <RetryCountdown :countdown="countdown" @cancel="cancel" />
+        <button class="rdp-retry-btn" @click="retryNow">
           <RefreshCwIcon :size="13" /> {{ t('common.retry') }}
         </button>
       </div>
@@ -110,7 +111,7 @@
         <MonitorIcon :size="48" />
         <p class="rdp-state__title">{{ t('rdp.sessionEnded') }}</p>
         <i18n-t keypath="rdp.closedBy" tag="p" class="rdp-state__sub" scope="global"><template #host><strong>{{ tab.host }}</strong></template></i18n-t>
-        <button class="rdp-retry-btn" @click="connect">
+        <button class="rdp-retry-btn" @click="retryNow">
           <PlayIcon :size="13" /> {{ t('common.reconnect') }}
         </button>
       </div>
@@ -120,6 +121,8 @@
 </template>
 
 <script setup lang="ts">
+import RetryCountdown from '@/components/common/RetryCountdown.vue'
+import { useReconnect } from '@/composables/useReconnect'
 import { ref, onMounted, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
@@ -129,14 +132,12 @@ import {
 } from 'lucide-vue-next'
 import type { Tab } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
-import { useSessionsStore } from '@/stores/sessions'
 import { backendError } from '@/utils/backendError'
 import { useI18n } from 'vue-i18n'
 
 const props    = defineProps<{ tab: Tab }>()
 const tabs     = useTabsStore()
 const { t } = useI18n()
-const sessions = useSessionsStore()
 
 const errorMsg    = ref('')
 const connectedAt = ref<Date | null>(null)
@@ -179,6 +180,8 @@ function stopUptimeTicker() {
 
 // ── Connect ────────────────────────────────────────────────────────────────
 
+const { countdown, cancel, schedule, failed, retryNow } = useReconnect(connect)
+
 async function connect() {
   // Edits made to the session since the last attempt (password, host…) apply now
   tabs.syncFromSession(props.tab.id)
@@ -186,38 +189,36 @@ async function connect() {
     tabs.setStatus(props.tab.id, 'connecting')
     setTimeout(() => {
       tabs.setStatus(props.tab.id, 'connected')
-      sessions.setSessionStatus(props.tab.sessionId, 'connected')
       startUptimeTicker()
     }, 1200)
     return
   }
 
   tabs.setStatus(props.tab.id, 'connecting')
-  sessions.setSessionStatus(props.tab.sessionId, 'connecting')
   errorMsg.value = ''
   cleanupRdpListeners()
 
   unlistenLaunched = await listen(`rdp_launched_${props.tab.id}`, () => {
     tabs.setStatus(props.tab.id, 'connected')
-    sessions.setSessionStatus(props.tab.sessionId, 'connected')
     startUptimeTicker()
   })
 
   unlistenClosed = await listen<number>(`rdp_closed_${props.tab.id}`, (e) => {
     stopUptimeTicker()
     if (e.payload === 0) {
+      cancel()
       tabs.setStatus(props.tab.id, 'idle')
     } else {
       tabs.setStatus(props.tab.id, 'error')
+      schedule()
       errorMsg.value = t('rdp.exitedWithCode', { client: clientLabel.value, code: e.payload })
     }
-    sessions.setSessionStatus(props.tab.sessionId, 'idle')
   })
 
   unlistenError = await listen<string>(`rdp_error_${props.tab.id}`, (e) => {
     stopUptimeTicker()
     tabs.setStatus(props.tab.id, 'error')
-    sessions.setSessionStatus(props.tab.sessionId, 'error')
+    failed()
     errorMsg.value = backendError(e.payload)
   })
 
@@ -249,17 +250,17 @@ async function connect() {
     cleanupRdpListeners()
     stopUptimeTicker()
     tabs.setStatus(props.tab.id, 'error')
-    sessions.setSessionStatus(props.tab.sessionId, 'error')
+    failed()
     errorMsg.value = backendError(err) || t('rdp.launchFailed')
   }
 }
 
 async function disconnect() {
+  cancel()
   cleanupRdpListeners()
   await invoke('rdp_disconnect', { tabId: props.tab.id }).catch(() => {})
   stopUptimeTicker()
   tabs.setStatus(props.tab.id, 'idle')
-  sessions.setSessionStatus(props.tab.sessionId, 'idle')
 }
 
 function copyHost() {
@@ -274,7 +275,7 @@ onMounted(async () => {
     const p = await platform()
     clientLabel.value = p === 'windows' ? 'mstsc.exe' : 'xfreerdp'
   }
-  connect()
+  if (props.tab.status !== 'idle') connect()
 })
 
 onUnmounted(() => {

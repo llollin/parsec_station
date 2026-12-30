@@ -26,7 +26,7 @@
         >
           <UnplugIcon :size="13" />
         </button>
-        <button v-else class="rdp-btn" :title="t('common.reconnect')" @click="connect()">
+        <button v-else class="rdp-btn" :title="t('common.reconnect')" @click="retryNow">
           <RefreshCwIcon :size="13" />
         </button>
         <button class="rdp-btn" :title="t('common.closeTab')" @click="tabs.close(tab.id)">
@@ -63,7 +63,8 @@
         <AlertCircleIcon :size="40" />
         <p class="rdp-state__title">{{ t('terminal.connectionFailed') }}</p>
         <p class="rdp-state__sub rdp-error-msg">{{ errorMsg }}</p>
-        <button class="rdp-retry-btn" @click="connect()">
+        <RetryCountdown :countdown="countdown" @cancel="cancel" />
+        <button class="rdp-retry-btn" @click="retryNow">
           <RefreshCwIcon :size="13" /> {{ t('common.retry') }}
         </button>
       </div>
@@ -72,7 +73,7 @@
         <MonitorIcon :size="48" />
         <p class="rdp-state__title">{{ t('rdp.sessionEnded') }}</p>
         <p class="rdp-state__sub">{{ endMsg || t('rdp.closedBy', { host: tab.host }) }}</p>
-        <button class="rdp-retry-btn" @click="connect()">
+        <button class="rdp-retry-btn" @click="retryNow">
           <PlayIcon :size="13" /> {{ t('common.reconnect') }}
         </button>
       </div>
@@ -81,6 +82,8 @@
 </template>
 
 <script setup lang="ts">
+import RetryCountdown from '@/components/common/RetryCountdown.vue'
+import { useReconnect } from '@/composables/useReconnect'
 import { ref, reactive, onMounted, onUnmounted, nextTick } from 'vue'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
@@ -89,14 +92,12 @@ import type { Tab } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
 import { backendError } from '@/utils/backendError'
 import { useI18n } from 'vue-i18n'
-import { useSessionsStore } from '@/stores/sessions'
 import { confirmDialog } from '@/utils/dialogs'
 import { scancodeFor } from '@/utils/scancodes'
 
 const props    = defineProps<{ tab: Tab }>()
 const tabs     = useTabsStore()
 const { t } = useI18n()
-const sessions = useSessionsStore()
 
 const isTauri  = '__TAURI_INTERNALS__' in window
 const bodyEl   = ref<HTMLDivElement>()
@@ -110,7 +111,6 @@ let unlistenClosed: UnlistenFn | null = null
 
 function setStatus(status: Tab['status']) {
   tabs.setStatus(props.tab.id, status)
-  sessions.setSessionStatus(props.tab.sessionId, status)
 }
 
 // ── Screen ─────────────────────────────────────────────────────────────────
@@ -160,25 +160,37 @@ function pointerCss(buf: ArrayBuffer, w: number, h: number, hx: number, hy: numb
 
 // ── Connect ────────────────────────────────────────────────────────────────
 
+const { countdown, cancel, schedule, failed, retryNow } = useReconnect(connect)
+
+// A handshake may finish after the user disconnects or closes the tab.
+let generation = 0
+
 async function connect(trustFingerprint?: string) {
   if (!isTauri) return
+  const current = ++generation
   // Edits made to the session since the last attempt (password, host…) apply now
   tabs.syncFromSession(props.tab.id)
   setStatus('connecting')
   errorMsg.value = ''
   endMsg.value = ''
   unlistenClosed?.()
-  unlistenClosed = await listen<string | null>(`rdp_closed_${props.tab.id}`, (e) => {
+  const off = await listen<string | null>(`rdp_closed_${props.tab.id}`, (e) => {
+    if (current !== generation) return
+    generation++
     if (e.payload) {
       errorMsg.value = backendError(e.payload)
       setStatus('error')
+      schedule()
     } else {
+      cancel()
       setStatus('idle')
     }
   })
 
   await nextTick()
   const body = bodyEl.value
+  if (current !== generation) { off(); return }
+  unlistenClosed = off
   const frames = new Channel<ArrayBuffer>()
   frames.onmessage = onMessage
   const opts = props.tab.rdpOptions
@@ -201,17 +213,28 @@ async function connect(trustFingerprint?: string) {
       },
       frames,
     })
+    if (current !== generation) {
+      if (props.tab.status === 'idle' || !tabs.tabs.includes(props.tab)) {
+        await invoke('rdp_close', { tabId: props.tab.id }).catch(() => {})
+      }
+      return
+    }
+    cancel()
     setStatus('connected')
-    canvasEl.value?.focus()
+    if (props.tab.isActive) canvasEl.value?.focus()
   } catch (err) {
+    if (current !== generation) return
     const msg = String(err)
     const [kind, fp] = [msg.split(':')[0], msg.slice(msg.indexOf(':') + 1)]
     if (kind === 'CERT_UNKNOWN' || kind === 'CERT_CHANGED') {
       const addr = `${props.tab.host}:${props.tab.port}`
       const question = t(kind === 'CERT_UNKNOWN' ? 'rdp.keyUnknown' : 'rdp.keyChanged', { addr, fp })
       if (await confirmDialog(question, { title: t('rdp.keyDialogTitle'), okLabel: t('rdp.trust') })) {
-        return connect(fp)
+        if (current === generation) return connect(fp)
+        return
       }
+      if (current !== generation) return
+      cancel()
       errorMsg.value = t('rdp.keyNotTrusted')
     } else {
       errorMsg.value = backendError(msg)
@@ -219,12 +242,17 @@ async function connect(trustFingerprint?: string) {
     unlistenClosed?.()
     unlistenClosed = null
     setStatus('error')
+    failed()
   }
 }
 
 async function disconnect() {
-  await invoke('rdp_close', { tabId: props.tab.id }).catch(() => {})
+  generation++
+  cancel()
+  unlistenClosed?.()
+  unlistenClosed = null
   setStatus('idle')
+  await invoke('rdp_close', { tabId: props.tab.id }).catch(() => {})
 }
 
 // ── Input ──────────────────────────────────────────────────────────────────
@@ -314,9 +342,10 @@ function sendCtrlAltDel() {
 
 // ── Lifecycle ──────────────────────────────────────────────────────────────
 
-onMounted(() => connect())
+onMounted(() => { if (props.tab.status !== 'idle') connect() })
 
 onUnmounted(() => {
+  generation++
   unlistenClosed?.()
   if (flushTimer) clearTimeout(flushTimer)
   invoke('rdp_close', { tabId: props.tab.id }).catch(() => {})

@@ -18,7 +18,7 @@
         <button class="sftp-tbtn" :title="t('common.disconnect')" @click="disconnect">
           <UnplugIcon :size="13" />
         </button>
-        <button class="sftp-tbtn" :title="t('common.reconnect')" @click="reconnect" v-if="tab.status === 'error'">
+        <button class="sftp-tbtn" :title="t('common.reconnect')" @click="retryNow" v-if="tab.status === 'error'">
           <RefreshCwIcon :size="13" />
         </button>
       </div>
@@ -75,7 +75,9 @@
             :os-drop-id="`${tab.id}:remote`"
             :menu="remoteMenu"
             @os-drop="(paths, dir) => uploadPaths(paths, dir)"
-            @open="e => openRemoteFile(PROTO, tab.id, e.path, e.name, 'edit')"
+            remote-document
+            @preview="e => showDocument(PROTO, tab.id, e, true, refreshRemote)"
+            @open="e => showDocument(PROTO, tab.id, e, false, refreshRemote)"
             @drop="uploadSelected"
           />
         </div>
@@ -103,7 +105,7 @@
             <div v-for="(p, i) in kbdPrompts" :key="i" class="cred-field">
               <label class="cred-label">{{ backendError(p.prompt).replace(/:?\s*$/, '') }}</label>
               <input
-                :ref="el => { if (el && i === 0) (el as HTMLInputElement).focus() }"
+                :ref="el => { if (tab.isActive && el && i === 0) (el as HTMLInputElement).focus() }"
                 class="cred-input"
                 :type="p.echo ? 'text' : 'password'"
                 v-model="kbdAnswers[i]"
@@ -128,7 +130,8 @@
       <div v-if="tab.status === 'error'" class="sftp-overlay sftp-error">
         <AlertCircleIcon :size="32" />
         <p class="sftp-overlay__msg">{{ errorMsg || t('terminal.connectionFailed') }}</p>
-        <button class="sftp-error__retry" @click="reconnect">
+        <RetryCountdown :countdown="countdown" @cancel="cancel" />
+        <button class="sftp-error__retry" @click="retryNow">
           <RefreshCwIcon :size="13" /> {{ t('common.retry') }}
         </button>
       </div>
@@ -201,6 +204,8 @@
 </template>
 
 <script setup lang="ts">
+import RetryCountdown from '@/components/common/RetryCountdown.vue'
+import { useFileReconnect } from '@/composables/useFileReconnect'
 import { isEditableTarget } from '@/utils/dom'
 import { confirmDialog, notify } from '@/utils/dialogs'
 import { backendError } from '@/utils/backendError'
@@ -208,7 +213,7 @@ import { useI18n } from 'vue-i18n'
 import { useBackdropClose } from '@/composables/useBackdropClose'
 import { joinPath } from '@/utils/path'
 import { buildSshConfig, isSshPasswordPrompt } from '@/utils/sshConfig'
-import { loadSessionFolders, rememberSessionFolder, forgetSessionFolders } from '@/utils/sessionFolders'
+import { loadSessionFolders, rememberSessionFolder } from '@/utils/sessionFolders'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
@@ -228,7 +233,8 @@ import TransferQueue from '@/components/sftp/TransferQueue.vue'
 import { panelTransfers } from '@/composables/panelTransfers'
 import { hasJobs } from '@/composables/transfers'
 import { remoteFs } from '@/utils/remoteFs'
-import { openRemoteFile, openLocalFile, forgetRemoteFiles } from '@/composables/remoteEdit'
+import { documentMenu, showDocument } from '@/composables/remoteDocument'
+import { openLocalFile, forgetRemoteFiles } from '@/composables/remoteEdit'
 import {
   FolderOpenIcon, FilePenIcon, ExternalLinkIcon, CopyIcon, FolderUpIcon, SquareTerminalIcon, ShieldIcon,
 } from 'lucide-vue-next'
@@ -326,6 +332,8 @@ function startResize(e: MouseEvent) {
 
 // ── Connect / disconnect ─────────────────────────────────────────────────────
 
+const { countdown, cancel, checkConnection, failed, retryNow } = useFileReconnect(props.tab, errorMsg, reconnect)
+
 async function connect() {
   // Edits made to the session since the last attempt (password, host…) apply now
   tabs.syncFromSession(props.tab.id)
@@ -364,7 +372,6 @@ async function connect() {
     passwordToSave = undefined
 
     tabs.setStatus(props.tab.id, 'connected')
-    sessions.setSessionStatus(props.tab.sessionId, 'connected')
 
     // Set initial panel widths
     await nextTick()
@@ -382,20 +389,22 @@ async function connect() {
 
     const [remoteError, localError] = await Promise.all([refreshRemote(), refreshLocal()])
     // A folder that disappeared falls back to home instead of erroring out
+    if (props.tab.status === 'error') return
     if (remoteError) {
       remotePath.value = remoteHome
-      await refreshRemote()
+      if (!await refreshRemote()) rememberSessionFolder(props.tab.id, 'remote', remotePath.value)
     }
     if (localError) {
       localPath.value = localHome
-      await refreshLocal()
+      if (!await refreshLocal()) rememberSessionFolder(props.tab.id, 'local', localPath.value)
     }
+    if (props.tab.status === 'connected') cancel()
   } catch (err) {
     passwordToSave = undefined
     cleanupListeners()
     tabs.setStatus(props.tab.id, 'error')
-    sessions.setSessionStatus(props.tab.sessionId, 'error')
     errorMsg.value = backendError(err) || t('terminal.connectionFailed')
+    failed()
   }
 }
 
@@ -447,6 +456,7 @@ async function navigateRemote(path: string) {
   const error = await refreshRemote()
   if (error) {
     remotePath.value = previous
+    if (props.tab.status === 'error') return
     await refreshRemote()
     notify(t('transfer.cantOpen', { path, error }))
   } else {
@@ -490,6 +500,7 @@ async function refreshRemote(): Promise<string | null> {
   } catch (e) {
     remoteEntries.value = []
     remoteError.value = backendError(e)
+    checkConnection(e)
     return remoteError.value
   } finally {
     remoteLoading.value = false
@@ -529,8 +540,7 @@ function remoteMenu(entry: FileEntry | null, sel: FileEntry[]): MenuItem[] {
       items.push({ label: t('files.openFolder'), icon: FolderOpenIcon, action: () => navigateRemote(one.path) })
     } else if (one) {
       items.push(
-        { label: t('files.edit'), icon: FilePenIcon, action: () => openRemoteFile(PROTO, props.tab.id, one.path, one.name, 'edit') },
-        { label: t('files.openDefault'), icon: ExternalLinkIcon, action: () => openRemoteFile(PROTO, props.tab.id, one.path, one.name, 'open') },
+        ...documentMenu(PROTO, props.tab.id, one, refreshRemote),
       )
     }
     items.push(
@@ -722,7 +732,6 @@ onUnmounted(() => {
   passwordToSave = undefined
   cleanupListeners()
   forgetRemoteFiles(props.tab.id)
-  forgetSessionFolders(props.tab.id)
   if (hasTauri) invoke('sftp_disconnect', { tabId: props.tab.id }).catch(() => {})
 })
 

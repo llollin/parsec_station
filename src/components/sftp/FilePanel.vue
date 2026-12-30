@@ -215,6 +215,7 @@ const props = defineProps<{
   entries: FileEntry[]
   loading: boolean
   showParent?: boolean
+  remoteDocument?: boolean
   scope?: string
   /** Why the folder could not be read (shown instead of "empty") */
   error?: string
@@ -242,6 +243,7 @@ const emit = defineEmits<{
   drop: [sourceId: string]
   /** A file was double-clicked or opened with Enter */
   open: [entry: FileEntry]
+  preview: [entry: FileEntry]
   /** Files from the OS were dropped — on a folder row (`dir`) or elsewhere (null) */
   osDrop: [paths: string[], dir: string | null]
 }>()
@@ -629,6 +631,15 @@ function onKeyDown(e: KeyboardEvent) {
   if (e.key === 'Backspace') {
     e.preventDefault()
     navigateUp()
+    return
+  }
+  if (props.remoteDocument && !e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === 'F3' || e.key === 'F4')) {
+    e.preventDefault()
+    const entry = sorted.value.find(en => en.path === cursor.value)
+    if (entry && !entry.isDir) {
+      if (e.key === 'F3') emit('preview', entry)
+      else emit('open', entry)
+    }
     return
   }
   if (e.key === 'Enter') {

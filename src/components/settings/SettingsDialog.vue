@@ -151,6 +151,10 @@
                 <input v-model.number="s.reconnectAttempts" class="field__input" type="number" min="1" max="100" :disabled="!s.autoReconnect" />
               </label>
               <label class="check check--span2">
+                <input v-model="s.restoreTabs" type="checkbox" />
+                {{ t('settings.restoreTabs') }}
+              </label>
+              <label class="check check--span2">
                 <input v-model="s.autoReconnect" type="checkbox" />
                 {{ t('settings.autoReconnect') }}
               </label>

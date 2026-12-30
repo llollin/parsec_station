@@ -52,6 +52,25 @@ describe('server stats', () => {
     expect(parseSample('Darwin kernel...', 0)).toBeNull()
   })
 
+  it('matches cores by ID and handles reordered cores, partition paths and OS details', () => {
+    const sample = (cores: string, sectors: string, at: number) => parseSample(
+      output([100, 0, 50, 900], 20, 10, 0).replace('\n@@', '\n' + cores + '\n@@') +
+      '\n/dev/sda2 1024 700 324 69% /srv/shared files\n@@\n' + sectors +
+      '\n@@\nPRETTY_NAME="Ubuntu 24.04"\n@@\nLinux 6.8\n@@\nx86_64', at)!
+    const a = sample('cpu0 50 0 0 50\ncpu1 10 0 0 90', '5000 4000', 0)
+    const b = sample('cpu1 20 0 0 180\ncpu0 130 0 0 70\ncpu2 1 0 0 9', '11144 16288', 3000)
+    const stats = computeStats(a, b)
+    expect(stats.cores[0].pct).toBeCloseTo(10)
+    expect(stats.cores[1].pct).toBeCloseTo(80)
+    expect(stats.cores[2].pct).toBeNull()
+    expect(stats.details).toMatchObject({ os: 'Ubuntu 24.04', kernel: 'Linux 6.8', arch: 'x86_64' })
+    expect(stats.details?.volumes[1]).toMatchObject({ mount: '/srv/shared files', pct: 69 })
+    expect(stats.readMiB).toBe(1)
+    expect(stats.writeMiB).toBe(2)
+    expect(computeStats(a, { ...b, sectors: [0, 0] }).readMiB).toBeNull()
+    expect(computeStats(a, { ...b, uptimeSec: 1 }).writeMiB).toBeNull()
+  })
+
   it('formats uptime', () => {
     expect(formatUptime(3715200)).toBe('43 days')
     expect(formatUptime(86400)).toBe('1 day')

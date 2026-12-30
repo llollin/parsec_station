@@ -4,7 +4,7 @@
  * (deleted, no permission). Only the first kind justifies reopening a session.
  */
 
-const DEAD_SESSION = /session not found|connection not found|connection lost|broken pipe|not connected|closed|EOF/i
+const DEAD_SESSION = /session not found|connection not found|connection (?:lost|reset|aborted|timed out)|os error 1005[34]|unexpected end of file|^timeout$|\b421\b.*(?:closing|unavailable)|broken pipe|not connected|closed|EOF/i
 
 export function isDeadSession(err: unknown): boolean {
   const text = typeof err === 'string'

@@ -1,8 +1,8 @@
 /**
  * The folder a tab was last working in, so a dropped connection can be put
  * back where it was after reconnecting. Kept in the WebView's local storage,
- * keyed by tab id: it lives as long as the app runs and is forgotten with the
- * tab (see `forgetSessionFolders`).
+ * keyed by tab id. Restored tabs retain their ids across restarts. Closing a
+ * tab explicitly removes its paths (see `forgetSessionFolders`).
  */
 
 const STORAGE_KEY = 'parsec.sessionFolders'

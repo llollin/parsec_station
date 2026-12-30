@@ -18,6 +18,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
 mod files;
+mod document;
 mod keys;
 mod forward;
 mod rdp;
@@ -2243,6 +2244,8 @@ pub fn run() {
             local_delete_dir,
             local_rename,
             files::local_drives,
+            document::read_remote_document,
+            document::save_remote_document,
             files::local_walk,
             files::edit_temp_path,
             files::open_local,

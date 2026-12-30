@@ -35,7 +35,7 @@
         >
           <UnplugIcon :size="13" />
         </button>
-        <button v-else class="vnc-btn" :title="t('common.reconnect')" @click="connect()">
+        <button v-else class="vnc-btn" :title="t('common.reconnect')" @click="retryNow">
           <RefreshCwIcon :size="13" />
         </button>
         <button class="vnc-btn" :title="t('common.closeTab')" @click="tabs.close(tab.id)">
@@ -94,7 +94,8 @@
         <AlertCircleIcon :size="40" />
         <p class="vnc-state__title">{{ t('terminal.connectionFailed') }}</p>
         <p class="vnc-state__sub vnc-error-msg">{{ errorMsg }}</p>
-        <button class="vnc-retry-btn" @click="connect()">
+        <RetryCountdown :countdown="countdown" @cancel="cancel" />
+        <button class="vnc-retry-btn" @click="retryNow">
           <RefreshCwIcon :size="13" /> {{ t('common.retry') }}
         </button>
       </div>
@@ -103,7 +104,7 @@
         <MonitorIcon :size="48" />
         <p class="vnc-state__title">{{ t('rdp.sessionEnded') }}</p>
         <p class="vnc-state__sub">{{ t('rdp.closedBy', { host: tab.host }) }}</p>
-        <button class="vnc-retry-btn" @click="connect()">
+        <button class="vnc-retry-btn" @click="retryNow">
           <PlayIcon :size="13" /> {{ t('common.reconnect') }}
         </button>
       </div>
@@ -112,6 +113,8 @@
 </template>
 
 <script setup lang="ts">
+import RetryCountdown from '@/components/common/RetryCountdown.vue'
+import { useReconnect } from '@/composables/useReconnect'
 import { computed, ref, reactive, onMounted, onUnmounted, nextTick } from 'vue'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
@@ -149,7 +152,6 @@ let unlistenClosed: UnlistenFn | null = null
 
 function setStatus(status: Tab['status']) {
   tabs.setStatus(props.tab.id, status)
-  sessions.setSessionStatus(props.tab.sessionId, status)
 }
 
 // ── Screen ─────────────────────────────────────────────────────────────────
@@ -199,23 +201,35 @@ function pointerCss(buf: ArrayBuffer, w: number, h: number, hx: number, hy: numb
 
 // ── Connect ────────────────────────────────────────────────────────────────
 
+const { countdown, cancel, schedule, failed, retryNow } = useReconnect(connect)
+
+// A handshake may finish after the user disconnects or closes the tab.
+let generation = 0
+
 async function connect(attempt?: { password: string; save: boolean }) {
   if (!isTauri) return
+  const current = ++generation
   // Edits made to the session since the last attempt (password, host…) apply now
   tabs.syncFromSession(props.tab.id)
   setStatus('connecting')
   errorMsg.value = ''
   unlistenClosed?.()
-  unlistenClosed = await listen<string | null>(`vnc_closed_${props.tab.id}`, (e) => {
+  const off = await listen<string | null>(`vnc_closed_${props.tab.id}`, (e) => {
+    if (current !== generation) return
+    generation++
     releaseKeys()
     if (e.payload) {
       errorMsg.value = backendError(e.payload)
       setStatus('error')
+      schedule()
     } else {
+      cancel()
       setStatus('idle')
     }
   })
 
+  if (current !== generation) { off(); return }
+  unlistenClosed = off
   const frames = new Channel<ArrayBuffer>()
   frames.onmessage = onMessage
   try {
@@ -224,29 +238,39 @@ async function connect(attempt?: { password: string; save: boolean }) {
       config: { host: props.tab.host, port: props.tab.port, password: attempt?.password ?? props.tab.password ?? '', viewOnly: viewOnly.value },
       frames,
     })
+    if (current !== generation) {
+      if (props.tab.status === 'idle' || !tabs.tabs.includes(props.tab)) {
+        await invoke('vnc_close', { tabId: props.tab.id }).catch(() => {})
+      }
+      return
+    }
     if (attempt) {
       props.tab.password = attempt.password
       if (attempt.save) sessions.updateSession(props.tab.sessionId, { password: attempt.password })
     }
+    cancel()
     setStatus('connected')
     await nextTick()
-    canvasEl.value?.focus()
+    if (props.tab.isActive) canvasEl.value?.focus()
   } catch (err) {
+    if (current !== generation) return
     unlistenClosed?.()
     unlistenClosed = null
     const msg = String(err)
     // The server wants a password we don't have (or the saved one is wrong): ask for it
     if (msg === 'VNC_PASSWORD' || msg === 'VNC_WRONG_PASSWORD') {
+      cancel()
       wrongPassword.value = msg === 'VNC_WRONG_PASSWORD'
       passwordInput.value = ''
       savePassword.value = false
       askPassword.value = true
       await nextTick()
-      passwordEl.value?.focus()
+      if (props.tab.isActive) passwordEl.value?.focus()
       return
     }
     errorMsg.value = backendError(msg)
     setStatus('error')
+    failed()
   }
 }
 
@@ -265,9 +289,15 @@ function cancelPassword() {
 }
 
 async function disconnect() {
+  generation++
+  cancel()
+  askPassword.value = false
+  passwordInput.value = ''
+  unlistenClosed?.()
+  unlistenClosed = null
   releaseKeys()
-  await invoke('vnc_close', { tabId: props.tab.id }).catch(() => {})
   setStatus('idle')
+  await invoke('vnc_close', { tabId: props.tab.id }).catch(() => {})
 }
 
 /** Reconnects: the server learns about view-only mode only at connection time */
@@ -383,9 +413,10 @@ function sendCtrlAltDel() {
 
 // ── Lifecycle ──────────────────────────────────────────────────────────────
 
-onMounted(() => connect())
+onMounted(() => { if (props.tab.status !== 'idle') connect() })
 
 onUnmounted(() => {
+  generation++
   unlistenClosed?.()
   if (flushTimer) clearTimeout(flushTimer)
   invoke('vnc_close', { tabId: props.tab.id }).catch(() => {})

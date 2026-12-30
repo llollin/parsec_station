@@ -13,6 +13,9 @@ import type { MessageSchema } from '@/i18n/en'
  * variants work — like in Windows Terminal. Elsewhere both forms do.
  */
 export const HOTKEYS: { keys: string[]; labelKey: `hotkeys.${keyof MessageSchema['hotkeys']}` }[] = [
+  { keys: ['Ctrl', 'Shift', 'P'], labelKey: 'hotkeys.palette' },
+  { keys: ['Ctrl', 'Alt', '←'], labelKey: 'hotkeys.prevPane' },
+  { keys: ['Ctrl', 'Alt', '→'], labelKey: 'hotkeys.nextPane' },
   { keys: ['Ctrl', 'P'], labelKey: 'hotkeys.search' },
   { keys: ['Ctrl', 'Shift', 'T'],   labelKey: 'hotkeys.newSession'    },
   { keys: ['Ctrl', 'Shift', 'W'],   labelKey: 'hotkeys.closeTab'      },
@@ -27,7 +30,7 @@ export const HOTKEYS: { keys: string[]; labelKey: `hotkeys.${keyof MessageSchema
 
 const isTauri = '__TAURI_INTERNALS__' in window
 
-async function toggleFullscreen() {
+export async function toggleFullscreen() {
   if (isTauri) {
     const { getCurrentWindow } = await import('@tauri-apps/api/window')
     const win = getCurrentWindow()
@@ -51,7 +54,7 @@ export function useHotkeys() {
   const ui   = useUiStore()
 
   function onKeyDown(e: KeyboardEvent) {
-    if (ui.showQuickConnect || pendingRun.value || document.querySelector('dialog[open]')) return
+    if (ui.showPalette || ui.showQuickConnect || pendingRun.value || document.querySelector('dialog[open]')) return
     if (e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && /^Digit[1-9]$/.test(e.code)
       && !document.querySelector('[role="dialog"], .term-creds, .cred-box')) {
       const macro = useMacrosStore().macros.find(m => m.shortcut === Number(e.code.slice(-1)))
@@ -62,10 +65,18 @@ export function useHotkeys() {
       }
       return
     }
-    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyP' && !document.querySelector('[role="dialog"]')) {
+    if (e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'KeyP' && !document.querySelector('[role="dialog"]')) {
       e.preventDefault()
       e.stopPropagation()
-      ui.showQuickConnect = true
+      if (e.shiftKey) ui.showPalette = true
+      else ui.showQuickConnect = true
+      return
+    }
+    if (e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && ['ArrowLeft', 'ArrowRight'].includes(e.code)
+      && tabs.activeTab && tabs.paneCount(tabs.activeTab.id) > 1 && !document.querySelector('[role="dialog"]')) {
+      e.preventDefault()
+      e.stopPropagation()
+      tabs.focusPane(e.code === 'ArrowLeft' ? -1 : 1)
       return
     }
     // F1 — help from anywhere, as in most desktop programs
@@ -104,7 +115,7 @@ export function useHotkeys() {
     // e.code is the physical key: e.key would be 'и' for Ctrl+B in a Russian layout
     const action: Record<string, () => void> = {
       KeyT: () => ui.openNewSession(),
-      KeyW: () => { if (tabs.activeTab) tabs.close(tabs.activeTab.id) },
+      KeyW: () => { if (tabs.activeTab) tabs.close(tabs.activeTab.id, true) },
       KeyB: () => ui.toggleSidebar(),
     }
     const run = action[e.code]

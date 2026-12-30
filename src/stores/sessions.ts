@@ -94,7 +94,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   // ── Persistence ────────────────────────────────────────────────────────
 
   async function loadFromFile() {
-    if (!('__TAURI_INTERNALS__' in window)) return
+    if (!('__TAURI_INTERNALS__' in window)) return true
     try {
       const { invoke } = await import('@tauri-apps/api/core')
       const saved = await invoke<SessionGroup[] | null>('sessions_load')
@@ -111,8 +111,10 @@ export const useSessionsStore = defineStore('sessions', () => {
         }
         groups.value = saved
       }
+      return true
     } catch (e) {
       console.warn('Failed to load sessions:', e)
+      return false
     } finally {
       isLoaded.value = true
     }

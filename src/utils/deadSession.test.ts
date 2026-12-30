@@ -6,6 +6,9 @@ describe('isDeadSession', () => {
     expect(isDeadSession('SFTP session not found')).toBe(true)
     expect(isDeadSession('Connection not found')).toBe(true)
     expect(isDeadSession('Connection lost')).toBe(true)
+    expect(isDeadSession('Timeout')).toBe(true)
+    expect(isDeadSession('Connection reset by peer')).toBe(true)
+    expect(isDeadSession('421 Service not available, closing control connection')).toBe(true)
     expect(isDeadSession(new Error('broken pipe'))).toBe(true)
   })
 

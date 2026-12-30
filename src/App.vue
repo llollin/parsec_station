@@ -6,12 +6,14 @@
   <HelpDialog v-if="ui.showHelp" />
   <WhatsNewDialog v-if="ui.showWhatsNew" />
   <MacroPreview v-if="pendingRun" />
+  <RemoteDocument v-if="currentDocument" :target="currentDocument" />
   <HostKeyDialog />
   <Toasts />
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { defineAsyncComponent, onMounted } from 'vue'
+import { currentDocument, documentDirty, documentSaving } from '@/composables/remoteDocument'
 import AppShell from '@/components/layout/AppShell.vue'
 import NewSessionDialog from '@/components/sessions/NewSessionDialog.vue'
 import { pendingRun } from '@/composables/macroRunner'
@@ -34,6 +36,7 @@ import { APP_VERSION } from '@/appVersion'
 import { confirmDialog } from '@/utils/dialogs'
 import { t } from '@/i18n'
 
+const RemoteDocument = defineAsyncComponent(() => import('@/components/sftp/RemoteDocument.vue'))
 const ui       = useUiStore()
 const sessions = useSessionsStore()
 // Applies the saved interface language and color scheme before anything else renders
@@ -58,6 +61,10 @@ async function guardClose() {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
   const tabs = useTabsStore()
   await getCurrentWindow().onCloseRequested(async (event) => {
+    if (documentSaving.value || (documentDirty.value && !await confirmDialog(t('editor.discard')))) {
+      event.preventDefault()
+      return
+    }
     const live = tabs.tabs.filter(tab => tab.status === 'connected' || tab.status === 'connecting')
     if (!live.length) return
     const names = live.map(tab => tab.title).join(', ')
@@ -73,7 +80,8 @@ onMounted(async () => {
     await invoke('connections_reset').catch(console.warn)
     guardClose()
   }
-  sessions.loadFromFile()
+  // Keep the previous workspace intact if session storage couldn't be read.
+  if (await sessions.loadFromFile()) await useTabsStore().restoreWorkspace()
   useMacrosStore().load()
   showWhatsNewOnce()
   useUpdaterStore().startAutoCheck()

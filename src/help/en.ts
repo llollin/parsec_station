@@ -44,6 +44,11 @@ const pages: HelpPage[] = [
         html: `<ul>
 <li>Every connection is a tab; switch with <kbd>Ctrl+Tab</kbd> and <kbd>Ctrl+Shift+Tab</kbd>, close with <kbd>Ctrl+Shift+W</kbd>.</li>
 <li>Switching tabs doesn’t drop connections: all tabs keep running in the background.</li>
+<li>Use <strong>Duplicate active tab</strong> on the right to open an independent connection with the same settings.</li>
+<li>Open the <strong>command palette</strong> with <kbd>Ctrl+Shift+P</kbd>. Type part of a command, select with the arrow keys and press Enter. Esc closes the palette. <kbd>Ctrl+P</kbd> still opens Quick Connect.</li>
+<li>The split buttons create an independent copy of the connection on the right or below. Split again to nest panes. Drag a divider to resize or double-click it to restore equal sizes.</li>
+<li>Click a pane or use <kbd>Ctrl+Alt+←</kbd> and <kbd>Ctrl+Alt+→</kbd> to focus it. Close active pane leaves the other connections open. Closing a tab closes all its panes. Restoring tabs preserves pane sizes and focus.</li>
+<li>Parsec restores tab order and the active tab on startup. You can turn this off in connection settings. SFTP and FTP remember both folders separately for each tab when folder restoration is enabled.</li>
 <li><strong>Tile</strong> on the tab bar shows every tab at once, in a grid.</li>
 <li>In tiled mode you can turn on <strong>MultiExec</strong>: what you type in one terminal goes to every connected terminal.</li>
 </ul>`,
@@ -53,7 +58,9 @@ const pages: HelpPage[] = [
         html: `<ul>
 <li>On the left — the number of connections and the type of the active tab.</li>
 <li>For SSH and SFTP — the latency to the server (SSH round-trip time).</li>
-<li>For Linux servers — the load: CPU, memory, network, disk, uptime and logged-in users. Refreshed every 3 seconds; can be turned off in Settings.</li>
+<li>Click the active Linux server’s metrics in the status bar to open <strong>Server monitor</strong>. Overview shows per-core load, memory, network and disk rates, filesystem usage, OS, kernel and uptime. Hover over a chart to inspect a sample.</li>
+<li>Parsec polls the active SSH or SFTP pane every 3 seconds and keeps up to 60 samples in memory. Switching connections resets the history. You can turn polling off in connection settings. Monitoring requires command execution and access to <code>/proc</code>.</li>
+<li>In Processes, search by name, PID or user and click a column heading to sort. Automatic refresh runs every 5 seconds while this view is open and can be disabled. To end a process, check the server and PID in the confirmation dialog. Parsec verifies the start time and sends <code>SIGTERM</code> as the connected user. A process may handle this signal and keep running.</li>
 </ul>`,
       },
     ],
@@ -178,7 +185,9 @@ const pages: HelpPage[] = [
       },
       {
         title: 'Editing files on the server',
-        html: `<p>A double-click on a server file (or <strong>Edit</strong> in its menu) opens a copy in an editor. Every save sends the file back to the server, with a notice. The editor is set in Settings; Notepad by default.</p>`,
+        html: `<p>Select a remote file in SFTP, FTP or the sidebar. <kbd>F3</kbd> previews UTF-8 text up to 2 MiB and PNG, JPEG, GIF, WebP or BMP images up to 12 MiB. Choose <strong>Edit</strong> to start editing text.</p>
+<p>Press <kbd>F4</kbd> or double-click to open text in the built-in editor with syntax highlighting. <kbd>Ctrl+S</kbd> saves to the server. If the contents have changed, inspect the server version, discard your edits and use that version, or explicitly overwrite it. If saving fails, your text remains in the editor. Retry or save a local copy.</p>
+<p><strong>Open in external editor</strong> uses the program selected in Settings. External saves upload automatically without the built-in conflict check.</p>`,
       },
       {
         title: 'Permissions',

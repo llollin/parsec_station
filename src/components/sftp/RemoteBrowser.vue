@@ -46,7 +46,9 @@
           :os-drop-id="`sidebar:${source.sessionId}`"
           :menu="remoteMenu"
           @os-drop="(paths, dir) => uploadPaths(paths, dir)"
-          @open="e => openRemoteFile(source!.proto, source!.sessionId, e.path, e.name, 'edit')"
+          remote-document
+          @preview="e => showDocument(source!.proto, source!.sessionId, e, true, () => list())"
+          @open="e => showDocument(source!.proto, source!.sessionId, e, false, () => list())"
           @navigate="navigate"
           @refresh="() => reload()"
           @mkdir="openMkdir"
@@ -134,7 +136,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
 import {
   FolderOpenIcon, AlertCircleIcon, DownloadIcon, UploadIcon, PencilIcon, Trash2Icon,
-  FolderSyncIcon, FilePenIcon, ExternalLinkIcon, CopyIcon, FolderUpIcon, FolderPlusIcon, RefreshCwIcon, ShieldIcon,
+  FolderSyncIcon, CopyIcon, FolderUpIcon, FolderPlusIcon, RefreshCwIcon, ShieldIcon,
 } from 'lucide-vue-next'
 import TransferQueue from './TransferQueue.vue'
 import { enqueue, hasJobs } from '@/composables/transfers'
@@ -150,7 +152,8 @@ import { bookmarkKey } from '@/utils/fileNavigation'
 import { remoteFs, planUpload, planDownload, joinRemote, remoteParent, baseName } from '@/utils/remoteFs'
 import { loadSessionFolders, rememberSessionFolder } from '@/utils/sessionFolders'
 import { isDeadSession } from '@/utils/deadSession'
-import { openRemoteFile, forgetRemoteFiles } from '@/composables/remoteEdit'
+import { documentMenu, showDocument } from '@/composables/remoteDocument'
+import { forgetRemoteFiles } from '@/composables/remoteEdit'
 import type { Tab } from '@/types'
 
 const tabs = useTabsStore()
@@ -457,8 +460,7 @@ function remoteMenu(entry: FileEntry | null, sel: FileEntry[]): MenuItem[] {
       items.push({ label: t('files.openFolder'), icon: FolderOpenIcon, action: () => navigate(one.path) })
     } else if (one) {
       items.push(
-        { label: t('files.edit'), icon: FilePenIcon, action: () => openRemoteFile(s.proto, s.sessionId, one.path, one.name, 'edit') },
-        { label: t('files.openDefault'), icon: ExternalLinkIcon, action: () => openRemoteFile(s.proto, s.sessionId, one.path, one.name, 'open') },
+        ...documentMenu(s.proto, s.sessionId, one, () => list()),
       )
     }
     items.push(

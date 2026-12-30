@@ -7,53 +7,60 @@
         <span>{{ t('statusBar.connected', { n: sessions.connectedCount }) }}</span>
       </div>
 
-      <div v-if="activeTab" class="statusbar__item">
+      <div v-if="activeTab" class="statusbar__item statusbar__host" :title="activeTab.host">
         <ServerIcon :size="11" />
-        <span class="mono">{{ activeTab.host }}</span>
+        <span class="mono truncate">{{ activeTab.host }}</span>
       </div>
 
-      <div
+      <button
         v-if="pingable && activeTab?.status === 'connected'"
         class="statusbar__item statusbar__item--latency"
+        :disabled="!monitorOn"
+        @click="expanded = true"
         :title="latency === null ? t('statusBar.measuringRtt') : t('statusBar.rtt')"
       >
         <ActivityIcon :size="11" />
         <span>{{ latency === null ? '—' : t('units.ms', { n: latency }) }}</span>
-      </div>
+      </button>
 
       <!-- Server monitor (Linux servers behind SSH/SFTP tabs) -->
-      <template v-if="stats">
-        <div class="statusbar__sep" />
-        <div class="statusbar__item" :title="t('statusBar.cpu')">
-          <CpuIcon :size="11" />
-          <span class="statusbar__num">{{ stats.cpuPct === null ? '—' : `${fmt(stats.cpuPct, 0)}%` }}</span>
-          <span class="statusbar__meter"><span :style="{ width: `${stats.cpuPct ?? 0}%` }" /></span>
-        </div>
-        <div class="statusbar__item" :title="t('statusBar.memory')">
-          <MemoryStickIcon :size="11" />
-          <span class="statusbar__num">{{ t('units.gb', { n: fmt(stats.memUsedGb, 2) }) }} / {{ t('units.gb', { n: fmt(stats.memTotalGb, 2) }) }}</span>
-        </div>
-        <div class="statusbar__item" :title="t('statusBar.upload')">
-          <ArrowUpIcon :size="11" class="statusbar__up" />
-          <span class="statusbar__num">{{ rate(stats.txMbps) }}</span>
-        </div>
-        <div class="statusbar__item" :title="t('statusBar.download')">
-          <ArrowDownIcon :size="11" class="statusbar__down" />
-          <span class="statusbar__num">{{ rate(stats.rxMbps) }}</span>
-        </div>
-        <div class="statusbar__item" :title="t('statusBar.uptime')">
-          <ClockIcon :size="11" />
-          <span>{{ formatUptime(stats.uptimeSec) }}</span>
-        </div>
-        <div class="statusbar__item" :title="t('statusBar.users')">
-          <UsersIcon :size="11" />
-          <span>{{ stats.users }}</span>
-        </div>
-        <div class="statusbar__item" :title="t('statusBar.disk')">
-          <HardDriveIcon :size="11" />
-          <span>/: {{ stats.diskPct }}%</span>
-        </div>
-      </template>
+      <div v-if="monitoredTab && monitorOn" class="metrics" role="button" tabindex="0"
+           :aria-label="t('monitor.title')" :title="t('monitor.title')"
+           @click="expanded = true" @keydown.enter.space.prevent="expanded = true">
+        <span v-if="!stats" class="statusbar__item"><CpuIcon :size="11" />{{ t('monitor.title') }}</span>
+        <template v-else>
+          <div class="statusbar__sep" />
+          <div class="statusbar__item" :title="t('statusBar.cpu')">
+            <CpuIcon :size="11" />
+            <span class="statusbar__num">{{ stats.cpuPct === null ? '—' : `${fmt(stats.cpuPct, 0)}%` }}</span>
+            <span class="statusbar__meter"><span :style="{ width: `${stats.cpuPct ?? 0}%` }" /></span>
+          </div>
+          <div class="statusbar__item" :title="t('statusBar.memory')">
+            <MemoryStickIcon :size="11" />
+            <span class="statusbar__num">{{ t('units.gb', { n: fmt(stats.memUsedGb, 2) }) }} / {{ t('units.gb', { n: fmt(stats.memTotalGb, 2) }) }}</span>
+          </div>
+          <div class="statusbar__item" :title="t('statusBar.upload')">
+            <ArrowUpIcon :size="11" class="statusbar__up" />
+            <span class="statusbar__num">{{ rate(stats.txMbps) }}</span>
+          </div>
+          <div class="statusbar__item" :title="t('statusBar.download')">
+            <ArrowDownIcon :size="11" class="statusbar__down" />
+            <span class="statusbar__num">{{ rate(stats.rxMbps) }}</span>
+          </div>
+          <div class="statusbar__item" :title="t('statusBar.uptime')">
+            <ClockIcon :size="11" />
+            <span>{{ formatUptime(stats.uptimeSec) }}</span>
+          </div>
+          <div class="statusbar__item" :title="t('statusBar.users')">
+            <UsersIcon :size="11" />
+            <span>{{ stats.users }}</span>
+          </div>
+          <div class="statusbar__item" :title="t('statusBar.disk')">
+            <HardDriveIcon :size="11" />
+            <span>/: {{ stats.diskPct === null ? '—' : stats.diskPct + '%' }}</span>
+          </div>
+        </template>
+      </div>
     </div>
 
     <!-- Right side -->
@@ -74,9 +81,13 @@
       </div>
     </div>
   </footer>
+  <ServerMonitor v-if="expanded && monitoredTab && activeTab" :key="monitoredTab"
+    :tab="activeTab" :stats="stats" :history="history" :failure="failure"
+    @refresh="refresh" @close="expanded = false" />
 </template>
 
 <script setup lang="ts">
+import ServerMonitor from '@/components/monitor/ServerMonitor.vue'
 import TransferQueue from '@/components/sftp/TransferQueue.vue'
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
@@ -147,7 +158,9 @@ const { settings } = useSettingsStore()
 const monitoredTab = computed(() =>
   pingable.value && activeTab.value?.status === 'connected' ? activeTab.value.id : null)
 const monitorOn = computed(() => settings.serverMonitor)
-const { stats } = useServerMonitor(monitoredTab, monitorOn)
+const expanded = ref(false)
+watch([monitoredTab, monitorOn], () => { expanded.value = false }, { flush: 'sync' })
+const { stats, history, failure, refresh } = useServerMonitor(monitoredTab, monitorOn, expanded)
 
 // Locale-aware numbers: "2,95" in Russian, "2.95" in English
 function fmt(n: number, digits: number) {
@@ -173,6 +186,12 @@ function rate(mbps: number | null) {
   color: color-mix(in srgb, var(--accent-fg) 85%, transparent);
 }
 
+.statusbar__left { min-width: 0; overflow: hidden; }
+.statusbar__host { max-width: 22vw; min-width: 0; }
+.statusbar__item--latency:enabled { cursor: pointer; }
+.metrics { display: flex; overflow-x: auto; scrollbar-width: none; flex-shrink: 1; }
+.metrics .statusbar__item { cursor: pointer; }
+.metrics:hover { background: color-mix(in srgb, var(--accent-fg) 10%, transparent); }
 .statusbar__left,
 .statusbar__right {
   display: flex;
