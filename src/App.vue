@@ -14,6 +14,7 @@
 <script setup lang="ts">
 import { defineAsyncComponent, onMounted } from 'vue'
 import { currentDocument, documentDirty, documentSaving } from '@/composables/remoteDocument'
+import { startBackups, backupFailed, backupLoaded } from '@/composables/backups'
 import AppShell from '@/components/layout/AppShell.vue'
 import NewSessionDialog from '@/components/sessions/NewSessionDialog.vue'
 import { pendingRun } from '@/composables/macroRunner'
@@ -81,8 +82,16 @@ onMounted(async () => {
     guardClose()
   }
   // Keep the previous workspace intact if session storage couldn't be read.
-  if (await sessions.loadFromFile()) await useTabsStore().restoreWorkspace()
-  useMacrosStore().load()
+  const loaded = await sessions.loadFromFile()
+  if (loaded) await useTabsStore().restoreWorkspace()
+  const macrosLoaded = await useMacrosStore().load()
+  if ('__TAURI_INTERNALS__' in window) {
+    if (loaded && macrosLoaded) startBackups()
+    else {
+      backupFailed.value = true
+      backupLoaded.value = true
+    }
+  }
   showWhatsNewOnce()
   useUpdaterStore().startAutoCheck()
 })

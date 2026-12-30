@@ -598,7 +598,10 @@ function startColResize(col: 'size' | 'date', e: MouseEvent) {
     window.removeEventListener('mousemove', onMove)
     window.removeEventListener('mouseup', onUp)
     document.body.classList.remove('fpanel-col-resizing')
-    try { localStorage.setItem(COLS_KEY, JSON.stringify(colWidths.value)) } catch { /* not remembered */ }
+    try {
+      localStorage.setItem(COLS_KEY, JSON.stringify(colWidths.value))
+      window.dispatchEvent(new Event('parsec-preferences'))
+    } catch { /* not remembered */ }
   }
   document.body.classList.add('fpanel-col-resizing')
   window.addEventListener('mousemove', onMove)

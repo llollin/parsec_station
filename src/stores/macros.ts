@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
+import { persist } from '@/utils/configWrites'
 import type { Macro } from '@/utils/macros'
 
 const isTauri = '__TAURI_INTERNALS__' in window
@@ -16,8 +17,10 @@ export const useMacrosStore = defineStore('macros', () => {
         const data = await invoke<{ macros?: Macro[] } | null>('user_data_load', { name: 'macros' })
         if (Array.isArray(data?.macros)) macros.value = data.macros
       }
+      return true
     } catch (e) {
       console.warn('Failed to load macros:', e)
+      return false
     } finally {
       isLoaded.value = true
     }
@@ -28,9 +31,8 @@ export const useMacrosStore = defineStore('macros', () => {
     // Never overwrite the file before it was read
     if (!isLoaded.value || !isTauri) return
     if (saveTimer) clearTimeout(saveTimer)
-    saveTimer = setTimeout(async () => {
-      const { invoke } = await import('@tauri-apps/api/core')
-      invoke('user_data_save', { name: 'macros', data: { version: 1, macros: macros.value } }).catch(console.warn)
+    saveTimer = setTimeout(() => {
+      persist('user_data_save', { name: 'macros', data: { version: 1, macros: macros.value } })
     }, 400)
   }, { deep: true })
 

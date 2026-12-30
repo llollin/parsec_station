@@ -4244,6 +4244,7 @@ dependencies = [
  "native-tls",
  "portable-pty",
  "rand 0.10.1",
+ "ring",
  "russh",
  "russh-sftp",
  "serde",

@@ -207,6 +207,19 @@
             </div>
           </section>
 
+          <section v-if="page === 'backups'" class="section">
+            <h3 class="section__title">{{ t('settings.backups') }}</h3>
+            <p class="field__hint">{{ t('settings.backupHint') }}</p>
+            <p v-if="backupFailed" role="alert">{{ t('settings.backupError') }}</p>
+            <p v-if="!historyIds.length && !backupFailed" class="field__hint">{{ t('settings.noBackups') }}</p>
+            <div v-for="id in historyIds" :key="id" class="backup-row">
+              <time :datetime="new Date(id).toISOString()">{{ formatDate(id) }}</time>
+              <button class="btn btn--ghost btn--sm" :disabled="restoreBusy || !backupLoaded" @click="restore(id)">
+                {{ t('settings.restoreBackup') }}
+              </button>
+            </div>
+          </section>
+
           <section v-if="page === 'updates'" class="section">
             <h3 class="section__title">{{ t('settings.updates') }}</h3>
             <div class="update-row">
@@ -248,11 +261,28 @@ import { logDir } from '@/composables/sessionLog'
 import { useThemeStore } from '@/stores/theme'
 import { useUpdaterStore } from '@/stores/updater'
 import { getColorScheme, schemePreview, type ColorScheme, type SchemeKind } from '@/utils/colorSchemes'
+import { backupFailed, historyIds, refreshHistory, restoreBackup, restoreBusy, backupLoaded } from '@/composables/backups'
+import { documentDirty, documentSaving } from '@/composables/remoteDocument'
+import { confirmDialog, notify } from '@/utils/dialogs'
 import { APP_VERSION } from '@/appVersion'
 
-const pages = ['interface', 'appearance', 'terminal', 'connections', 'files', 'updates'] as const
+const pages = ['interface', 'appearance', 'terminal', 'connections', 'files', 'backups', 'updates'] as const
 const page = ref<typeof pages[number]>('interface')
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const formatDate = (id: number) => new Date(id).toLocaleString(locale.value)
+
+async function restore(id: number) {
+  if (documentDirty.value || documentSaving.value) return notify(t('settings.backupDirty'), 'warning')
+  if (!await confirmDialog(t('settings.backupConfirm', { date: formatDate(id) }), {
+    okLabel: t('settings.restoreBackup'),
+  })) return
+  try {
+    await restoreBackup(id)
+  } catch {
+    await notify(t('settings.restoreError'))
+    await refreshHistory().catch(() => { backupFailed.value = true })
+  }
+}
 
 // No label → translated "System monospace"
 const FONTS: { label?: string; value: string }[] = [
@@ -295,11 +325,12 @@ function pickSystem(kind: SchemeKind, e: Event) {
 }
 
 function close() {
-  ui.showSettings = false
+  if (!restoreBusy.value) ui.showSettings = false
 }
 
 const defaultLogDir = ref('')
 onMounted(async () => {
+  if ('__TAURI_INTERNALS__' in window) refreshHistory().catch(() => { backupFailed.value = true })
   if ('__TAURI_INTERNALS__' in window) defaultLogDir.value = await logDir().catch(() => '')
 })
 
@@ -378,6 +409,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   color: var(--text-muted);
 }
 .dialog__close:hover { color: var(--text-primary); background: var(--bg-hover); }
+.backup-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
 .pages { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 16px; border-bottom: 1px solid var(--border-subtle); }
 .pages button { padding: 6px 8px; border-radius: var(--r-sm); color: var(--text-secondary); font-size: 12px; }
 .pages button:hover { background: var(--bg-hover); }

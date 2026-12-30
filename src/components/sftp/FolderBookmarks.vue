@@ -42,8 +42,10 @@ const saved = computed(() => entries.value.includes(props.path))
 function toggle(path: string) {
   savedFolders.value[props.scope] = entries.value.includes(path)
     ? entries.value.filter(p => p !== path) : [path, ...entries.value]
-  try { localStorage.setItem(storageKey, JSON.stringify(savedFolders.value)) }
-  catch (error) { ui.toast(String(error), 'error') }
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(savedFolders.value))
+    window.dispatchEvent(new Event('parsec-preferences'))
+  } catch (error) { ui.toast(String(error), 'error') }
 }
 function show(e: MouseEvent) {
   const el = menu.value!

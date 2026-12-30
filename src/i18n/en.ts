@@ -66,6 +66,14 @@ const en = {
   },
 
   settings: {
+    backups: 'Backups',
+    backupHint: 'At startup and after changes, Parsec keeps up to 10 distinct versions of sessions, macros, settings and bookmarks. Backups are encrypted and require the key in this profile’s system credential store. SSH key files are excluded.',
+    backupError: 'Could not create or read backups. Check free disk space and access to the system credential store.',
+    noBackups: 'No backups yet.',
+    restoreBackup: 'Restore',
+    backupDirty: 'Wait for the remote file to finish saving or close the editor.',
+    backupConfirm: 'Replace your configuration and saved passwords with the version from {date}? All connections will close and the Parsec window will reload.',
+    restoreError: 'Could not restore the configuration. Check credential store and disk access or choose another backup.',
     title: 'Settings',
     subtitle: 'Saved on this computer and applied right away',
     closeEsc: 'Close (Esc)',

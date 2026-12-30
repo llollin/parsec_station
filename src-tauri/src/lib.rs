@@ -17,6 +17,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
+mod backups;
 mod files;
 mod document;
 mod keys;
@@ -2219,6 +2220,9 @@ pub fn run() {
             vnc::vnc_input,
             vnc::vnc_close,
             rdp::rdp_clipboard_sync,
+            backups::backups_list,
+            backups::backup_save,
+            backups::backup_read,
             sessions_load,
             sessions_save,
             import_read_file,

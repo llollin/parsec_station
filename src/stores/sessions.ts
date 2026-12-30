@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch, toRaw } from 'vue'
 import type { Session, SessionGroup } from '@/types'
+import { persist } from '@/utils/configWrites'
 import { t } from '@/i18n'
 
 const MOCK_GROUPS: SessionGroup[] = [
@@ -133,10 +134,8 @@ export const useSessionsStore = defineStore('sessions', () => {
   function scheduleSave() {
     if (!isLoaded.value || !('__TAURI_INTERNALS__' in window)) return
     if (saveTimer) clearTimeout(saveTimer)
-    saveTimer = setTimeout(async () => {
-      const snapshot = groups.value.map(snapshotGroup)
-      const { invoke } = await import('@tauri-apps/api/core')
-      invoke('sessions_save', { data: snapshot }).catch(console.warn)
+    saveTimer = setTimeout(() => {
+      persist('sessions_save', { data: groups.value.map(snapshotGroup) })
     }, 500)
   }
 
@@ -358,7 +357,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   return {
     groups, filteredGroups, searchQuery, isLoaded,
     connectedCount, totalCount, allSessions, allGroups,
-    loadFromFile,
+    loadFromFile, snapshot: () => groups.value.map(snapshotGroup),
     toggleGroup, toggleFavorite, addSession, setSessionStatus, addGroup, renameGroup, removeGroup, removeSession, updateSession, touchLastConnected,
     importGroups, duplicateSession, moveGroup, moveSessions, reorderGroup,
   }
